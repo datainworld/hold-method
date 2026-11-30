@@ -2,7 +2,7 @@
 import subprocess
 import sys
 
-from conftest import KIT, run_hook, run_script, write
+from conftest import KIT, approve, run_hook, run_script, write
 
 STAKE = "| SH-U01 | 사용자 | 사용자 | a | b | c | agent | x |\n"
 INTENT = "# Intent: 검색\n\n상태: accepted\n\n## 이해관계자\n- 발안: SH-U01\n"
@@ -48,6 +48,9 @@ def setup(project, status="approved", rq2="RQ-002", state="진행"):
     write(project, "changes/20261101-search/intent.md", INTENT)
     write(project, "changes/20261101-search/spec.md", SPEC.format(status=status))
     write(project, "changes/20261101-search/plan.md", PLAN.format(rq2=rq2, state=state))
+    if status == "approved":
+        res = approve(project, "changes/20261101-search/spec.md")
+        assert res.returncode == 0, res.stderr
 
 
 def test_정상_추적은_통과하고_대시보드가_생성된다(project):
@@ -85,7 +88,7 @@ def test_정의되지_않은_RQ_참조는_실패(project):
 
 def test_테스트의_정의되지_않은_RQ_참조도_실패(project):
     setup(project)
-    write(project, "tests/test_x.py", '"""RQ-777"""\n')
+    write(project, "tests/test_x.py", 'def test_x():\n    """RQ-777"""\n')
     res = run_script(project, "gen_dashboard.py", "--check")
     assert res.returncode == 1 and "RQ-777" in res.stdout
 

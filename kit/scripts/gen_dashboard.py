@@ -21,11 +21,13 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as dt
+import hashlib
 import html
 import json
 import os
 import re
 import sys
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,7 +39,7 @@ except ModuleNotFoundError:  # Python < 3.11
 RQ_ID = re.compile(r"\bRQ-\d{3,4}\b")
 RQ_LINE = re.compile(r"^\s*[-*]\s*(RQ-\d{3,4})\s*[:：]\s*(.+?)\s*$")
 SH_ID = re.compile(r"\bSH-[A-Z]\d{2,3}\b")
-STATUS_LINE = re.compile(r"상태\s*[:：]\s*\**\s*([^\s·*|,)]+)")
+STATUS_VALUE = re.compile(r"상태\s*[:：]\s*\**\s*([^·|*\n]+?)\s*\**\s*(?:·|\||$)", re.M)
 MERMAID_BLOCK = re.compile(r"```mermaid\s*\n(.*?)```", re.S)
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MOCKUP_META = re.compile(r"<!--\s*hold-mockup:(.*?)-->", re.S)
@@ -47,8 +49,11 @@ SCHEDULE_COLUMNS = ["작업", "모듈", "요구사항", "예정 시작", "예정
 SCHEDULE_STATES = {"예정", "진행", "완료", "보류"}
 ISSUE_TYPES = {"결함", "위험", "결정 필요", "사고"}
 ISSUE_STATES = {"열림", "진행", "닫힘"}
-APPROVED = {"approved", "accepted", "승인", "확정"}
+# 문서 상태 어휘 (정확히 이 값만 받는다 — "승인 대기" 같은 값은 오류)
+APPROVED = {"approved", "accepted", "승인"}
+DRAFT = {"draft", "초안", "검토 중", "review"}
 STAGES = ["0 착수", "1 Plan", "2 Design", "2.5 계약", "3 Build", "4 Test", "5 Deploy", "6 Maintain"]
+DATE_MIN, DATE_MAX = dt.date(2000, 1, 1), dt.date(2100, 12, 31)
 
 DEFAULT_PATHS = {
     "stakeholders": "docs/architecture/stakeholders.md",
@@ -63,20 +68,28 @@ DEFAULT_PATHS = {
     "issues": "docs/issues",
     "mockups": "docs/mockups",
     "tests": "tests",
+    "approvals": "docs/hold/approvals.toml",
     "dashboard": ".hold/dashboard/index.html",
     "snapshots": "docs/hold/snapshots",
 }
-MERMAID_SRC = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs"
+MERMAID_SRC = "https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.esm.min.mjs"
 
 
 # ── 산출물 읽기 ──────────────────────────────────────────────────────
+
+class ConfigError(Exception):
+    pass
+
 
 def load_config(root: Path) -> dict:
     f = root / "hold.toml"
     if tomllib is None or not f.exists():
         return {}
-    with f.open("rb") as fh:
-        return tomllib.load(fh)
+    try:
+        with f.open("rb") as fh:
+            return tomllib.load(fh)
+    except Exception as e:  # noqa: BLE001
+        raise ConfigError(f"hold.toml 을 읽지 못했습니다: {e}") from e
 
 
 def read(p: Path) -> str:
@@ -116,9 +129,30 @@ def first_heading(text: str, default: str) -> str:
 
 
 def status_of(text: str) -> str:
+    """문서 머리(처음 8줄)의 '상태:' 값. 줄 끝 또는 '·' 까지 전부."""
     head = "\n".join(text.splitlines()[:8])
-    m = STATUS_LINE.search(head)
+    m = STATUS_VALUE.search(head)
     return m.group(1).strip() if m else ""
+
+
+def status_kind(value: str) -> str | None:
+    """'approved' | 'draft' | None(정해진 어휘가 아님)."""
+    v = value.strip().casefold()
+    if v in APPROVED:
+        return "approved"
+    if v in DRAFT or v == "":
+        return "draft"
+    return None
+
+
+def split_row(line: str) -> list[str]:
+    """마크다운 표의 한 행. '\\|' 이스케이프는 칸 구분자가 아니다."""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|") and not s.endswith("\\|"):
+        s = s[:-1]
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)]
 
 
 def md_tables(text: str) -> list[list[list[str]]]:
@@ -126,8 +160,8 @@ def md_tables(text: str) -> list[list[list[str]]]:
     tables, cur = [], []
     for line in text.splitlines():
         s = line.strip()
-        if s.startswith("|") and s.endswith("|"):
-            cells = [c.strip() for c in s.strip("|").split("|")]
+        if s.startswith("|"):
+            cells = split_row(s)
             if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
                 continue
             cur.append(cells)
@@ -137,6 +171,38 @@ def md_tables(text: str) -> list[list[list[str]]]:
     if cur:
         tables.append(cur)
     return tables
+
+
+def norm_text(text: str) -> str:
+    return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip() + "\n"
+
+
+def approval_hash(path: Path, part: str | None) -> str | None:
+    """승인 대상의 내용 해시. part 가 있으면 그 '## 절' 본문, 없으면 파일 전체. 대상이 없으면 None."""
+    text = read(path)
+    if not text:
+        return None
+    if part:
+        body = section(text, part)
+        if body is None:
+            return None
+        text = body
+    return hashlib.sha256(norm_text(text).encode("utf-8")).hexdigest()
+
+
+def load_approvals(root: Path, rel: str, errors: list[str]) -> dict[tuple[str, str], dict]:
+    f = root / rel
+    if not f.exists() or tomllib is None:
+        return {}
+    try:
+        data = tomllib.loads(read(f))
+    except Exception as e:  # noqa: BLE001
+        errors.append(f"{rel}: 승인 기록을 읽지 못했습니다 ({e})")
+        return {}
+    out = {}
+    for a in data.get("approval", []):
+        out[(str(a.get("file", "")), str(a.get("part", "")))] = a
+    return out
 
 
 @dataclass
@@ -169,6 +235,7 @@ class Change:
     title: str
     has: dict[str, bool]
     spec_status: str
+    approved: bool
     tasks: list[Task]
     sequences: list[str]
 
@@ -194,6 +261,7 @@ class Mockup:
     rqs: list[str]
     state: str
     change: str
+    approved: bool
 
 
 @dataclass
@@ -206,8 +274,29 @@ class Model:
     reqs: dict[str, Requirement] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
     mockups: list[Mockup] = field(default_factory=list)
+    adrs: list[tuple[str, str, str, bool]] = field(default_factory=list)
+    inputs: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+
+
+def _date(s: str) -> dt.date | None:
+    try:
+        d = dt.date.fromisoformat(s)
+    except (TypeError, ValueError):
+        return None
+    return d if DATE_MIN <= d <= DATE_MAX else None
+
+
+def check_date(value: str, label: str, where: str, errors: list[str], required: bool = True) -> dt.date | None:
+    if not value or value == "-":
+        if required:
+            errors.append(f"{where}: {label} 날짜가 없습니다 (YYYY-MM-DD)")
+        return None
+    d = _date(value) if DATE.match(value) else None
+    if d is None:
+        errors.append(f"{where}: {label} '{value}'는 2000-01-01~2100-12-31 범위의 YYYY-MM-DD 가 아닙니다")
+    return d
 
 
 def parse_schedule(text: str, cid: str, where: str, errors: list[str]) -> list[Task] | None:
@@ -225,36 +314,98 @@ def parse_schedule(text: str, cid: str, where: str, errors: list[str]) -> list[T
         errors.append(f"{where}: '## 일정' 표에 칸이 없습니다: {', '.join(missing)}")
         return tasks
     idx = {c: header.index(c) for c in SCHEDULE_COLUMNS}
-    for r in rows:
-        if len(r) < len(header) or not r[idx["작업"]] or r[idx["작업"]].startswith("<"):
+    for n, r in enumerate(rows, 1):
+        if r and r[0] == "<작업 이름>":
+            continue   # 양식의 자리표시 행
+        if len(r) != len(header):
+            errors.append(f"{where}: 일정 표 {n}번째 행의 칸 수가 {len(r)}개입니다 (머리글 {len(header)}개): | {' | '.join(r)} |")
             continue
         get = lambda c: r[idx[c]].strip()  # noqa: E731
         t = Task(cid, get("작업"), get("모듈"), RQ_ID.findall(get("요구사항")),
                  get("예정 시작"), get("예정 완료"), get("실제 완료"), get("상태"))
-        for label, v in (("예정 시작", t.start), ("예정 완료", t.due)):
-            if not DATE.match(v):
-                errors.append(f"{where}: 일정 '{t.name}'의 {label} '{v}'는 YYYY-MM-DD 가 아닙니다")
-        if t.done and t.done not in ("-", "") and not DATE.match(t.done):
-            errors.append(f"{where}: 일정 '{t.name}'의 실제 완료 '{t.done}'는 YYYY-MM-DD 가 아닙니다")
+        label = f"일정 '{t.name or n}'"
+        if not t.name or t.name.startswith("<"):
+            errors.append(f"{where}: 일정 표 {n}번째 행에 작업 이름이 없거나 자리표시 그대로입니다")
+        s = check_date(t.start, f"{label}의 예정 시작", where, errors)
+        d = check_date(t.due, f"{label}의 예정 완료", where, errors)
+        done = check_date(t.done, f"{label}의 실제 완료", where, errors, required=(t.state == "완료"))
+        if s and d and s > d:
+            errors.append(f"{where}: {label}의 예정 시작({t.start})이 예정 완료({t.due})보다 늦습니다")
+        if s and done and done < s:
+            errors.append(f"{where}: {label}의 실제 완료({t.done})가 예정 시작({t.start})보다 이릅니다")
         if t.state not in SCHEDULE_STATES:
-            errors.append(f"{where}: 일정 '{t.name}'의 상태 '{t.state}'는 {'/'.join(sorted(SCHEDULE_STATES))} 중 하나여야 합니다")
-        if t.state == "완료" and not DATE.match(t.done or ""):
-            errors.append(f"{where}: 일정 '{t.name}'은 완료인데 실제 완료 날짜가 없습니다")
+            errors.append(f"{where}: {label}의 상태 '{t.state}'는 {'/'.join(sorted(SCHEDULE_STATES))} 중 하나여야 합니다")
+        if done and t.state != "완료":
+            errors.append(f"{where}: {label}에 실제 완료 날짜가 있는데 상태가 '{t.state}'입니다")
         tasks.append(t)
     return tasks
 
 
-def _date(s: str) -> dt.date | None:
+def test_rq_ids(path: Path) -> list[str]:
+    """테스트 파일에서 '검증 연결'로 인정하는 RQ-ID: 모듈·클래스·함수 docstring 과 @pytest.mark.rq("RQ-…").
+    skip·xfail 이 붙은 테스트(와 모듈 수준 pytestmark 의 skip)는 연결로 치지 않는다."""
     try:
-        return dt.date.fromisoformat(s)
-    except (TypeError, ValueError):
-        return None
+        tree = ast.parse(read(path))
+    except SyntaxError:
+        return []
+
+    def deco_names(node) -> list[str]:
+        return [ast.unparse(d) for d in getattr(node, "decorator_list", [])]
+
+    def skipped(names: list[str]) -> bool:
+        return any(re.search(r"\b(skip|skipif|xfail)\b", n) for n in names)
+
+    module_skip = False
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "pytestmark" for t in node.targets):
+            module_skip = skipped([ast.unparse(node.value)])
+    if module_skip:
+        return []
+    ids: set[str] = set()
+    has_tests = False
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = deco_names(node)
+            if node.name.startswith(("test", "Test")):
+                has_tests = True
+            if skipped(names):
+                continue
+            ids.update(RQ_ID.findall(ast.get_docstring(node) or ""))
+            for n in names:
+                if re.search(r"mark\.rq\b", n):
+                    ids.update(RQ_ID.findall(n))
+    if has_tests:
+        ids.update(RQ_ID.findall(ast.get_docstring(tree) or ""))
+    return sorted(ids)
 
 
 def collect(root: Path, today: dt.date | None = None) -> Model:
     cfg = load_config(root)
     paths = {**DEFAULT_PATHS, **cfg.get("paths", {})}
     m = Model(root, paths, cfg, today or dt.date.today())
+    approvals = load_approvals(root, paths["approvals"], m.errors)
+
+    def approved_by_record(rel: str, part: str, label_kind: str | None, what: str) -> bool:
+        """승인 기록(보호 경로)과 내용 해시로 판정한다 (R24). 라벨만 'approved' 인 것은 오류."""
+        rec = approvals.get((rel, part))
+        h = approval_hash(root / rel, part or None)
+        if rec:
+            if rec.get("sha256") != h:
+                m.errors.append(f"{rel}: {what}이(가) 승인 뒤에 바뀌었습니다 (승인 기록과 내용 해시가 다름). "
+                                "사람이 다시 승인하거나(scripts/approve.py) 새 intent 로 돌아가세요")
+                return False
+            if label_kind != "approved":
+                m.warnings.append(f"{rel}: 승인 기록은 있는데 문서의 상태 표시가 승인이 아닙니다")
+            return True
+        if label_kind == "approved":
+            m.errors.append(f"{rel}: 상태는 승인인데 사람의 승인 기록({paths['approvals']})이 없습니다. "
+                            "승인은 사람이 python scripts/approve.py 로 남깁니다")
+        return False
+
+    def track(rel: str) -> None:
+        h = approval_hash(root / rel, None)
+        if h:
+            m.inputs[rel] = h
 
     # 변경과 요구사항
     cdir = root / paths["changes"]
@@ -263,8 +414,14 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
     for d in dirs:
         intent, spec, plan = read(d / "intent.md"), read(d / "spec.md"), read(d / "plan.md")
         rel = d.relative_to(root).as_posix()
+        for name, text in (("intent.md", intent), ("spec.md", spec), ("plan.md", plan)):
+            if text:
+                track(f"{rel}/{name}")
+                if status_kind(status_of(text)) is None:
+                    m.errors.append(f"{rel}/{name}: 상태 '{status_of(text)}'는 정해진 값이 아닙니다 "
+                                    f"(draft·초안·검토 중 / approved·accepted·승인)")
         spec_status = status_of(spec)
-        approved = spec_status.casefold() in APPROVED
+        approved = bool(spec) and approved_by_record(f"{rel}/spec.md", "요구사항", status_kind(spec_status), "요구사항")
         if spec:
             body = section(spec, "요구사항") or ""
             for line in body.splitlines():
@@ -282,7 +439,7 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
         m.changes.append(Change(d.name, first_heading(intent or spec, d.name).split(":", 1)[-1].strip(),
                                 {"intent": bool(intent), "spec": bool(spec), "plan": bool(plan),
                                  "contract_draft": (d / "contract_draft.py").exists()},
-                                spec_status, tasks or [], seqs))
+                                spec_status, approved, tasks or [], seqs))
 
     def link(rid: str, where: str) -> Requirement | None:
         r = m.reqs.get(rid)
@@ -297,10 +454,17 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 if r:
                     r.tasks.append(t)
 
-    # 테스트
+    # 테스트: docstring 과 @pytest.mark.rq 만 연결로 인정 (그 밖의 'RQ-' 글자는 무시)
     tdir = root / paths["tests"]
     if tdir.exists():
         for f in sorted(tdir.rglob("*.py")):
+            relf = f.relative_to(root).as_posix()
+            for rid in test_rq_ids(f):
+                r = link(rid, relf)
+                if r:
+                    r.tests.append(relf)
+    for pattern in cfg.get("dashboard", {}).get("rq_test_globs", []):   # 웹 테스트 등 (.ts/.js): 글자 기준, 약한 연결
+        for f in sorted(root.glob(pattern)):
             relf = f.relative_to(root).as_posix()
             for rid in sorted(set(RQ_ID.findall(read(f)))):
                 r = link(rid, relf)
@@ -315,6 +479,7 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 continue
             text = read(f)
             relf = f.relative_to(root).as_posix()
+            track(relf)
             meta = {}
             for line in text.splitlines()[:20]:
                 mm = re.match(r"^\s*-\s*([^:：]+)[:：]\s*(.*)$", line)
@@ -327,6 +492,16 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 m.errors.append(f"{relf}: 유형 '{kind}'는 {'/'.join(sorted(ISSUE_TYPES))} 중 하나여야 합니다")
             if state not in ISSUE_STATES:
                 m.errors.append(f"{relf}: 상태 '{state}'는 {'/'.join(sorted(ISSUE_STATES))} 중 하나여야 합니다")
+            opened = check_date(meta.get("열림", ""), "열림", relf, m.errors)
+            closed = check_date(meta.get("닫힘", ""), "닫힘", relf, m.errors, required=(state == "닫힘"))
+            if opened and closed and closed < opened:
+                m.errors.append(f"{relf}: 닫힘({meta.get('닫힘')})이 열림({meta.get('열림')})보다 이릅니다")
+            if kind == "결정 필요" and state == "닫힘":
+                decision = (section(text, "결정") or "")
+                if not re.sub(r"<!--.*?-->", "", decision, flags=re.S).strip():
+                    m.errors.append(f"{relf}: 결정 필요 이슈가 '## 결정' 없이 닫혔습니다. 결정은 사람이 적습니다")
+                elif not approved_by_record(relf, "결정", "approved", "결정"):
+                    m.errors.append(f"{relf}: 결정 필요 이슈를 닫으려면 사람의 승인 기록이 있어야 합니다 (python scripts/approve.py {relf})")
             related = [x.strip() for x in re.split(r"[,\s]+", meta.get("관련", "")) if x.strip()]
             issue = Issue(iid, title.split(":", 1)[-1].strip(), kind, state, meta.get("열림", ""), meta.get("닫힘", ""),
                           meta.get("담당", ""), related, (section(text, "선택지") or "").strip(), relf)
@@ -344,6 +519,7 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 continue
             text = read(f)
             relf = f.relative_to(root).as_posix()
+            track(relf)
             meta = {}
             mm = MOCKUP_META.search(text)
             if mm:
@@ -353,21 +529,36 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                         meta[k.strip()] = v.strip()
             else:
                 m.warnings.append(f"{relf}: '<!-- hold-mockup: 요구사항=RQ-…; 상태=draft; 변경=… -->' 표식이 없습니다")
+            kind = status_kind(meta.get("상태", ""))
+            if kind is None:
+                m.errors.append(f"{relf}: 목업 상태 '{meta.get('상태')}'는 정해진 값이 아닙니다 (draft / approved)")
+            ok = approved_by_record(relf, "", kind, "목업")
             tm = TITLE_TAG.search(text)
             mock = Mockup(relf, html.unescape(tm.group(1).strip()) if tm else f.stem,
-                          RQ_ID.findall(meta.get("요구사항", "")), meta.get("상태", ""), meta.get("변경", ""))
+                          RQ_ID.findall(meta.get("요구사항", "")), meta.get("상태", ""), meta.get("변경", ""), ok)
             m.mockups.append(mock)
             for rid in mock.rqs:
                 r = link(rid, relf)
                 if r:
                     r.mockups.append(relf)
 
+    # ADR
+    adir = root / paths["adr"]
+    if adir.exists():
+        for f in sorted(adir.glob("*.md")):
+            relf = f.relative_to(root).as_posix()
+            text = read(f)
+            track(relf)
+            st = status_of(text)
+            ok = approved_by_record(relf, "", status_kind(st) if status_kind(st) == "approved" else None, "ADR")
+            m.adrs.append((relf, first_heading(text, f.stem), st or "-", ok))
+
     # 끊긴 추적 (경고: 다음 단계에서 채워질 수 있음)
     for r in m.reqs.values():
         if r.approved and not r.tasks and any(c.cid == r.change and c.has["plan"] for c in m.changes):
             m.warnings.append(f"{r.rid}: plan.md 일정 표에 이 요구사항을 맡은 작업이 없습니다")
         if r.tasks and all(t.state == "완료" for t in r.tasks) and not r.tests:
-            m.warnings.append(f"{r.rid}: 작업은 모두 완료인데 이 ID 를 적은 테스트가 없습니다 (검증 누락)")
+            m.warnings.append(f"{r.rid}: 작업은 모두 완료인데 이 ID 를 docstring 에 적은 테스트가 없습니다 (검증 누락)")
     return m
 
 
@@ -390,7 +581,7 @@ def change_stage(c: Change) -> int:
         return 5  # 4 Test
     if c.has["plan"]:
         return 4
-    if c.has["spec"] and c.has["contract_draft"] and c.spec_status.casefold() in APPROVED:
+    if c.has["spec"] and c.has["contract_draft"] and c.approved:
         return 3
     if c.has["spec"]:
         return 2
@@ -508,9 +699,14 @@ def stage_track(c: Change) -> str:
     return f'<div class="track-row"><div class="cid">{E(c.cid)}<small>{E(c.title)}</small></div><div class="pills">{"".join(pills)}</div></div>'
 
 
-def render(m: Model, mermaid_src: str, out_path: Path) -> str:
+def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -> str:
     root, p = m.root, m.paths
     name = m.cfg.get("hold", {}).get("name") or root.name
+
+    def src(rel: str, label: str | None = None) -> str:
+        """원본 파일 링크 (대시보드는 원본을 대신하지 않는다)."""
+        href = urllib.parse.quote(os.path.relpath(root / rel, out_path.parent).replace(os.sep, "/"))
+        return f'<a class="src" href="{E(href)}" title="원본">{E(label or rel)}</a>'
     ver = m.cfg.get("hold", {}).get("version", "?")
     profile = m.cfg.get("hold", {}).get("profile", "lite")
 
@@ -519,7 +715,7 @@ def render(m: Model, mermaid_src: str, out_path: Path) -> str:
     if pending:
         items = "".join(
             f'<li><b>{E(i.iid)}</b> {E(i.title)} <span class="muted">· 담당 {E(i.owner or "-")} · 열림 {E(i.opened or "-")}'
-            f' · {E(i.path)}</span>{f"<pre>{E(i.options)}</pre>" if i.options else ""}</li>' for i in pending)
+            f' · {src(i.path)}</span>{f"<pre>{E(i.options)}</pre>" if i.options else ""}</li>' for i in pending)
         decide = f'<section class="decide"><h2>사람의 결정 대기 ({len(pending)})</h2><ul>{items}</ul></section>'
     else:
         decide = '<section class="decide none"><h2>사람의 결정 대기 없음</h2></section>'
@@ -541,8 +737,8 @@ def render(m: Model, mermaid_src: str, out_path: Path) -> str:
     for r in m.reqs.values():
         st, cls = req_state(r)
         rq_rows.append(
-            f'<tr><td><b>{E(r.rid)}</b></td><td>{E(r.text)}</td><td>{E(r.change)}</td>'
-            f'<td>{"승인" if r.approved else "초안"}</td>'
+            f'<tr><td><b>{E(r.rid)}</b></td><td>{E(r.text)}</td><td>{src(p["changes"] + "/" + r.change + "/spec.md", r.change)}</td>'
+            f'<td>{"승인(기록)" if r.approved else "미승인"}</td>'
             f'<td>{E(", ".join(f"{t.name}({t.state})" for t in r.tasks) or "-")}</td>'
             f'<td>{E(", ".join(Path(x).name for x in r.tests) or "-")}</td>'
             f'<td>{E(", ".join(Path(x).name for x in r.mockups) or "-")}</td>'
@@ -583,12 +779,8 @@ def render(m: Model, mermaid_src: str, out_path: Path) -> str:
                          + mermaid(s, "seq"))
     mm_tables = md_tables(read(root / p["module_map"]))
     sh_tables = md_tables(read(root / p["stakeholders"]))
-    adr_rows = [["ADR", "제목", "상태"]]
-    adir = root / p["adr"]
-    if adir.exists():
-        for f in sorted(adir.glob("*.md")):
-            t = read(f)
-            adr_rows.append([f.stem, first_heading(t, f.stem), status_of(t) or "-"])
+    adr_rows = [["ADR", "제목", "상태", "승인 기록"]] + [
+        [Path(rel).stem, title, st, "있음" if ok else "없음"] for rel, title, st, ok in m.adrs]
     tab2 = ("<h2>시스템 컨텍스트 <small>의도 뷰</small></h2>" + ("".join(mermaid(b) for b in ctx) or '<p class="muted">없음</p>')
             + "<h2>모듈 지도</h2>" + "".join(table_html(t) for t in mm_tables)
             + "<h2>모듈 의존 <small>사실 뷰 · import 에서 생성</small></h2>" + (dep or '<p class="muted">모듈 없음</p>')
@@ -600,17 +792,23 @@ def render(m: Model, mermaid_src: str, out_path: Path) -> str:
     # 목업
     mocks = []
     for mk in m.mockups:
-        src = os.path.relpath(root / mk.path, out_path.parent).replace(os.sep, "/")
-        mocks.append(f'<div class="mock"><h3>{E(mk.title)} <small>{E(mk.path)} · 상태 {E(mk.state or "-")} · '
-                     f'{E(", ".join(mk.rqs) or "요구사항 없음")}</small> <a href="{E(src)}" target="_blank">새 창</a></h3>'
-                     f'<iframe src="{E(src)}" sandbox="allow-scripts" loading="lazy"></iframe></div>')
+        href = urllib.parse.quote(os.path.relpath(root / mk.path, out_path.parent).replace(os.sep, "/"))
+        state = f'{mk.state or "-"}{" (승인 기록)" if mk.approved else ""}'
+        # 보존본은 그 시점의 목업을 내장한다 (뒤에 목업이 바뀌어도 보존본은 그대로)
+        frame = (f'<iframe srcdoc="{E(read(root / mk.path))}" sandbox="allow-scripts"></iframe>' if snapshot
+                 else f'<iframe src="{E(href)}" sandbox="allow-scripts" loading="lazy"></iframe>')
+        mocks.append(f'<div class="mock"><h3>{E(mk.title)} <small>{E(mk.path)} · 상태 {E(state)} · '
+                     f'{E(", ".join(mk.rqs) or "요구사항 없음")}</small> <a href="{E(href)}" target="_blank">새 창</a></h3>'
+                     + frame + '</div>')
     tab3 = "".join(mocks) or f'<p class="muted">{E(p["mockups"])}/ 에 목업이 없습니다. UI 가 있는 변경은 spec 승인 전에 목업을 만듭니다 (R23).</p>'
 
     gen = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     return TEMPLATE.format(
         name=E(str(name)), ver=E(str(ver)), profile=E(str(profile)), gen=E(gen), today=E(m.today.isoformat()),
         decide=decide, tab1=tab1, tab2=tab2, tab3=tab3, mermaid_src=E(mermaid_src),
-        nerr=len(m.errors), data=E(json.dumps({"errors": m.errors, "warnings": m.warnings}, ensure_ascii=False)))
+        nerr=len(m.errors), snap=E(" · 보존본" if snapshot else ""),
+        data=json.dumps({"errors": m.errors, "warnings": m.warnings, "inputs": m.inputs, "snapshot": snapshot},
+                        ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
 
 
 TEMPLATE = """<!DOCTYPE html>
@@ -657,6 +855,7 @@ th {{ background:#f3f4f6; font-weight:600; }}
 .s-draft {{ background:#f3f4f6; }} .s-ok {{ background:#e0f2fe; }} .s-run {{ background:#fef3c7; }}
 .s-bad {{ background:#fee2e2; color:var(--bad); }} .s-done {{ background:#ccfbf1; color:#115e59; }}
 .diagram {{ background:#fff; border:1px solid var(--line); border-radius:8px; padding:10px; margin:6px 0 12px; overflow:auto; }}
+a.src {{ color:inherit; text-decoration:underline dotted; }}
 .problems li {{ color:var(--warn); }} .problems li.err {{ color:var(--bad); }}
 button.play, button.reset {{ font-size:12px; margin-left:8px; border:1px solid var(--line); background:#fff; border-radius:6px; padding:2px 8px; cursor:pointer; }}
 .seq .step-hide {{ opacity:.12; transition:opacity .35s; }} .seq .step-now {{ font-weight:700; fill:var(--acc) !important; }}
@@ -665,7 +864,7 @@ section.tab {{ display:block; }} section.tab.off {{ display:none; }}
 </style></head>
 <body>
 <header><h1>HOLD 대시보드 — {name}</h1>
-<div class="meta">HOLD v{ver} · 프로필 {profile} · 기준일 {today} · 생성 {gen} · 추적 오류 {nerr}건 · 산출물에서 생성 (손으로 고치지 않음)</div>
+<div class="meta">HOLD v{ver} · 프로필 {profile} · 기준일 {today} · 생성 {gen} · 추적 오류 {nerr}건{snap} · 산출물에서 생성 (손으로 고치지 않음)</div>
 <nav><button data-tab="t1" class="on">공정 현황</button><button data-tab="t2">아키텍처</button><button data-tab="t3">제품 목업</button></nav></header>
 <main>
 {decide}
@@ -719,18 +918,36 @@ show('t1');
 """
 
 
-def build(root: Path, out: Path | None = None, today: dt.date | None = None, mermaid_src: str | None = None) -> tuple[Path, Model]:
+def build(root: Path, out: Path | None = None, today: dt.date | None = None, mermaid_src: str | None = None,
+          snapshot: bool = False) -> tuple[Path, Model]:
     m = collect(root, today)
     out = out or (root / m.paths["dashboard"])
     src = mermaid_src or m.cfg.get("dashboard", {}).get("mermaid_src") or MERMAID_SRC
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render(m, src, out), encoding="utf-8")
+    out.write_text(render(m, src, out, snapshot), encoding="utf-8")
     return out, m
 
 
+def write_failure(root: Path, message: str) -> None:
+    """생성이 실패하면 낡은 그림을 남기지 않고 실패 안내로 바꾼다."""
+    try:
+        rel = {**DEFAULT_PATHS, **load_config(root).get("paths", {})}["dashboard"]
+    except ConfigError:
+        rel = DEFAULT_PATHS["dashboard"]
+    out = root / rel
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text('<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><title>HOLD 대시보드 — 생성 실패</title>'
+                   '<body style="font-family:system-ui;padding:32px"><h1>대시보드를 만들지 못했습니다</h1>'
+                   f'<p>{html.escape(message)}</p><p>이전 그림은 현재 상태가 아니므로 지웠습니다. '
+                   'python scripts/gen_dashboard.py 로 다시 만드세요.</p></body></html>', encoding="utf-8")
+
+
 def validate(root: Path) -> tuple[list[str], list[str]]:
-    """check_views.py 가 부르는 추적 정합성 검사 (R19·R20). (오류, 경고)"""
-    m = collect(root)
+    """check_views.py 가 부르는 추적·승인 정합성 검사 (R19·R20·R24). (오류, 경고)"""
+    try:
+        m = collect(root)
+    except ConfigError as e:
+        return [f"hold.toml: {e}"], []
     return m.errors, m.warnings
 
 
@@ -745,6 +962,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     root = args.root.resolve()
     today = dt.date.fromisoformat(args.today) if args.today else None
+    try:
+        load_config(root)
+    except ConfigError as e:
+        print(f"FAIL {e}")
+        return 1
     if args.check:
         m = collect(root, today)
         for w in m.warnings:
@@ -760,7 +982,14 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(root)
         snap_dir = root / {**DEFAULT_PATHS, **cfg.get("paths", {})}["snapshots"]
         out = snap_dir / f"{(today or dt.date.today()).strftime('%Y%m%d')}-{name}.html"
-    path, m = build(root, out, today, args.mermaid_src)
+    try:
+        path, m = build(root, out, today, args.mermaid_src, snapshot=bool(args.snapshot))
+    except Exception as e:  # noqa: BLE001
+        msg = f"{type(e).__name__}: {e}"
+        if not args.snapshot:
+            write_failure(root, msg)
+        print(f"FAIL 대시보드를 만들지 못했습니다: {msg}")
+        return 1
     for w in m.warnings:
         print("WARN " + w, file=sys.stderr)
     for e in m.errors:

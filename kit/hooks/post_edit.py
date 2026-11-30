@@ -7,7 +7,9 @@
 - changes/**/*.md, 이해관계자 정의서, 컨텍스트 뷰 → scripts/check_views.py (해당 변경만)
 - docs/issues/*.md, docs/mockups/*.html → 그 파일의 추적 정합성 (gen_dashboard.validate)
 - *.py → lint-imports (.importlinter 가 있을 때), pyright <파일> (설치되어 있을 때)
-- 산출물(md·html)을 고쳤으면 검사 뒤에 비주얼 도구(대시보드)를 다시 만든다 (R21, 실패해도 막지 않음)
+- 산출물(md·html)을 고쳤거나 Bash 를 실행했으면 비주얼 도구(대시보드)를 다시 만든다 (R21).
+  생성이 실패하면 낡은 그림 대신 실패 안내 페이지를 남기고 에이전트에게 알린다.
+- Bash 실행 뒤에는 보호 경로가 실행 전 스냅샷(protect_paths.py)과 같은지 비교해, 바뀌었으면 바로 보고한다 (R01 결과 검사)
 검사 도구가 설치되어 있지 않으면 건너뜁니다 (훅이 작업을 막지 않게).
 """
 from __future__ import annotations
@@ -34,8 +36,11 @@ def load_config(root: Path) -> dict:
     f = root / "hold.toml"
     if tomllib is None or not f.exists():
         return {}
-    with f.open("rb") as fh:
-        return tomllib.load(fh)
+    try:
+        with f.open("rb") as fh:
+            return tomllib.load(fh)
+    except Exception as e:  # noqa: BLE001
+        return {"_error": f"hold.toml 을 읽지 못했습니다: {e}"}
 
 
 def rel_path(raw: str, root: Path) -> Path | None:
@@ -108,14 +113,33 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
     return failures
 
 
-def refresh_dashboard(root: Path) -> None:
-    """비주얼 도구를 산출물과 같게 유지한다 (R21). 생성 실패는 작업을 막지 않는다."""
+def refresh_dashboard(root: Path) -> str | None:
+    """비주얼 도구를 산출물과 같게 유지한다 (R21). 실패하면 낡은 그림 대신 실패 안내를 남기고 메시지를 돌려준다."""
     sys.path.insert(0, str(root / "scripts"))
     try:
         import gen_dashboard  # noqa: E402
+    except ImportError:
+        return None
+    try:
         gen_dashboard.build(root)
-    except Exception:  # noqa: BLE001 — 대시보드는 보조 도구, 실패해도 수정 작업은 계속
-        pass
+        return None
+    except Exception as e:  # noqa: BLE001
+        msg = f"대시보드를 다시 만들지 못했습니다 ({type(e).__name__}: {e}). python scripts/gen_dashboard.py 로 원인을 확인하세요."
+        try:
+            gen_dashboard.write_failure(root, msg)
+        except Exception:  # noqa: BLE001
+            pass
+        return msg
+
+
+def protected_changes(root: Path, cfg: dict) -> list[str]:
+    """Bash 실행 전 스냅샷과 비교해 바뀐 보호 파일 (정적 해석이 놓친 쓰기를 결과로 잡는다)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import protect_paths  # noqa: E402 — 같은 폴더의 보호 훅
+    except ImportError:
+        return []
+    return protect_paths.snapshot_diff(root, protect_paths.protected_paths(cfg, root))
 
 
 def main() -> int:
@@ -125,13 +149,32 @@ def main() -> int:
         data = json.load(sys.stdin)
     except json.JSONDecodeError:
         return 0
+    failures: list[str] = []
+    if cfg.get("_error"):
+        failures.append(cfg.pop("_error") + "\n보호 훅은 기본 보호 목록으로 판정 중입니다. 사람에게 알리세요.")
+    if data.get("tool_name") == "Bash":
+        changed = protected_changes(root, cfg)
+        if changed:
+            log(root, cfg, {"hook": "post_edit", "verdict": "protected_changed", "files": changed[:20]})
+            failures.append("방금 실행한 명령 뒤에 사람이 소유한 파일이 바뀌었습니다 (HOLD H1, R01 결과 검사):\n  - "
+                            + "\n  - ".join(changed[:20])
+                            + "\n작업을 멈추고, 무엇이 왜 바뀌었는지 사람에게 보고하세요. 되돌리는 것도 사람이 합니다.")
+        msg = refresh_dashboard(root)
+        if msg:
+            failures.append(msg)
+        if failures:
+            print("HOLD 검사가 실패했습니다.\n\n" + "\n\n".join(failures), file=sys.stderr)
+            return 2
+        return 0
     raw = (data.get("tool_input") or {}).get("file_path") or ""
     rel = rel_path(raw, root) if raw else None
     if rel is None:
         return 0
-    failures = checks_for(rel, root, cfg)
+    failures += checks_for(rel, root, cfg)
     if rel.suffix in (".md", ".html"):
-        refresh_dashboard(root)
+        msg = refresh_dashboard(root)
+        if msg:
+            failures.append(msg)
     if failures:
         log(root, cfg, {"hook": "post_edit", "verdict": "fail", "file": rel.as_posix(), "count": len(failures)})
         print("HOLD 검사가 실패했습니다. 아래를 고친 뒤 계속하세요.\n\n" + "\n\n".join(failures), file=sys.stderr)

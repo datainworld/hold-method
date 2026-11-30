@@ -50,6 +50,7 @@ cd ../my-project
 python scripts/check_views.py          # 정의서·intent·spec의 필수 절과 뷰 검사
 python scripts/gen_views.py --check    # 계약에서 생성한 사실 뷰가 최신인지 검사
 python scripts/gen_dashboard.py        # 비주얼 도구 → .hold/dashboard/index.html 을 브라우저로 연다
+python scripts/approve.py changes/<id>/spec.md --by <ID>   # 사람의 승인 기록 (사람이 실행)
 ```
 
 설치 후 할 일은 `docs/architecture/stakeholders.md`(이해관계자 정의서)와 `docs/architecture/views/context.md`(시스템 컨텍스트 뷰)를 채우는 것입니다. 이것이 Stage 0입니다.
@@ -58,7 +59,7 @@ python scripts/gen_dashboard.py        # 비주얼 도구 → .hold/dashboard/in
 
 - **판(`v0.N`)은 설계 검토로 냅니다**: 방법론 ADR, 적대적 리뷰, 키트 테스트, 사람의 승인. 판마다 태그를 남깁니다.
 - **근거 등급은 실증으로만 오릅니다.** 판이 올랐다고 효과가 검증된 것이 아닙니다.
-- **동결은 프로젝트 단위입니다.** 실증 프로젝트는 `hold.toml`의 `version`으로 판을 고정하고, 실증 중의 불편은 마찰 기록에 남깁니다.
+- **동결은 프로젝트 단위입니다.** 실증 프로젝트는 `hold.toml`의 `version`과 키트 잠금(`docs/hold/kit.lock.json`)으로 판을 고정하고, 실증 중의 불편은 마찰 기록에 남깁니다.
 - 작업을 막는 결함만 `v0.N.x` 패치로 고칩니다.
 
 자세한 규칙은 [`method/08-revision.md`](method/08-revision.md)에 있습니다.

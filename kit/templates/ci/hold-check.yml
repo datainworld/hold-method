@@ -1,0 +1,36 @@
+# HOLD 서버 쪽 검사 (GitHub Actions 예시). 위치: .github/workflows/hold-check.yml
+# 로컬 훅과 pre-commit 은 건너뛸 수 있으므로, 같은 검사를 서버에서 다시 돌린다 (부록 B "위협 모델").
+# 보호 경로가 바뀐 PR 은 실패시키지 않고 목록을 남긴다 — 사람의 변경일 수 있으므로 리뷰어가 본다.
+name: hold-check
+on: [pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install pytest pydantic
+      - name: 산출물·추적·승인·키트 판 검사
+        run: |
+          python scripts/check_views.py
+          python scripts/gen_views.py --check
+          python scripts/gen_dashboard.py --check
+      - name: 계약·골든 테스트 (커밋된 적이 있으면 0개는 실패)
+        run: |
+          t=$(git ls-tree -r --name-only HEAD -- tests/contracts tests/golden)
+          set +e; python -m pytest tests/contracts tests/golden -q; r=$?; set -e
+          if [ $r -eq 5 ] && [ -z "$t" ]; then exit 0; fi; exit $r
+      - name: 보호 경로 변경 목록 (리뷰어 확인용)
+        run: |
+          python - <<'PY'
+          import subprocess, tomllib
+          paths = tomllib.load(open("hold.toml", "rb"))["protect"]["paths"]
+          base = subprocess.run(["git", "merge-base", "HEAD", "origin/${{ github.base_ref }}"], capture_output=True, text=True).stdout.strip()
+          out = subprocess.run(["git", "diff", "--name-only", base, "HEAD", "--", *[p.rstrip("/") for p in paths]],
+                               capture_output=True, text=True).stdout.strip()
+          print("보호 경로 변경:\n" + (out or "(없음)"))
+          if out:
+              print("::warning::사람 소유 경로가 바뀌었습니다. 사람이 만든 변경인지 리뷰에서 확인하세요.")
+          PY

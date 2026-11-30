@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HOLD 산출물 검사 — 원칙 H3·H4·H8, 규칙 R05·R06·R19·R20.
+"""HOLD 산출물 검사 — 원칙 H1·H3·H4·H8, 규칙 R05·R06·R19·R20·R24, 프로젝트 판 고정(8장).
 
 검사하는 것 (프로필에 따라 다름):
   Stage 0  이해관계자 정의서에 ID가 하나 이상 있고, 컨텍스트 뷰에 mermaid 블록이 있다
@@ -11,6 +11,8 @@
   공통     산출물에 적힌 SH-ID 가 모두 정의서에 있다
            RQ-ID 가 프로젝트 전체에서 유일하고, plan·테스트·목업·이슈의 RQ 참조가 모두 정의돼 있다 (R19)
            일정 표·이슈의 날짜와 상태 값이 정해진 형식이다 (R20) — gen_dashboard.py 의 검사를 함께 돌린다
+           "승인" 표시는 사람의 승인 기록(docs/hold/approvals.toml)과 내용 해시가 맞아야 한다 (R24)
+           설치된 키트 파일이 hold.toml 이 고정한 판의 키트와 같다 (docs/hold/kit.lock.json)
            mermaid 블록이 렌더링된다 (mmdc 가 설치된 경우에만, 없으면 경고)
 
 사용법:
@@ -21,6 +23,8 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -64,8 +68,33 @@ def load_config(root: Path) -> dict:
     f = root / "hold.toml"
     if tomllib is None or not f.exists():
         return {}
-    with f.open("rb") as fh:
-        return tomllib.load(fh)
+    try:
+        with f.open("rb") as fh:
+            return tomllib.load(fh)
+    except Exception as e:  # noqa: BLE001
+        return {"_error": f"hold.toml 을 읽지 못했습니다: {e}"}
+
+
+def check_kit_lock(root: Path, cfg: dict, report: Report) -> None:
+    """프로젝트가 고정한 판(hold.toml)과 설치된 키트 파일이 같은가 (8장 동결: 프로젝트 단위)."""
+    lock_f = root / "docs/hold/kit.lock.json"
+    if not lock_f.exists():
+        report.warn("docs/hold/kit.lock.json 이 없어 키트 판 고정을 확인하지 못했습니다 (v0.1 설치본이면 사람이 --upgrade)")
+        return
+    try:
+        lock = json.loads(lock_f.read_text(encoding="utf-8"))
+    except ValueError as e:
+        report.fail("docs/hold/kit.lock.json", f"읽지 못했습니다: {e}")
+        return
+    want = str(cfg.get("hold", {}).get("version", ""))
+    if want and lock.get("version") != want:
+        report.fail("hold.toml", f"고정한 판 v{want} 와 설치된 키트 판 v{lock.get('version')} 이 다릅니다. 사람이 hold_init.py --upgrade 로 맞추세요")
+    for rel, h in sorted(lock.get("files", {}).items()):
+        f = root / rel
+        if not f.exists():
+            report.fail(rel, "고정한 판의 키트 파일이 없습니다")
+        elif hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest() != h:
+            report.fail(rel, f"키트 파일이 고정한 판(v{lock.get('version')})과 다릅니다. 검사 장치를 고치지 말고 사람에게 보고하세요")
 
 
 def sections(text: str) -> dict[str, str]:
@@ -199,11 +228,16 @@ def check_trace(root: Path, only: list[Path] | None, report: Report) -> None:
     try:
         import gen_dashboard  # noqa: E402 — 키트가 설치한 scripts/gen_dashboard.py
     except ImportError:
-        report.warn("scripts/gen_dashboard.py 가 없어 요구사항 추적 검사(R19)를 생략했습니다")
+        report.fail("scripts/gen_dashboard.py", "없습니다. 요구사항 추적·승인 검사(R19·R20·R24)를 할 수 없습니다")
         return
     errors, _warnings = gen_dashboard.validate(root)
     if only:  # 변경 하나만 검사할 때는 그 변경의 오류만 (나머지는 커밋 전 전체 검사가 잡는다)
-        prefixes = [p.relative_to(root).as_posix() + "/" if p.is_absolute() else p.as_posix() + "/" for p in only]
+        prefixes = []
+        for p in only:
+            try:
+                prefixes.append((p.relative_to(root).as_posix() if p.is_absolute() else p.as_posix()) + "/")
+            except ValueError:
+                continue
         errors = [e for e in errors if any(e.startswith(px) for px in prefixes)]
     for e in errors:
         where, _, msg = e.partition(": ")
@@ -212,14 +246,26 @@ def check_trace(root: Path, only: list[Path] | None, report: Report) -> None:
 
 def run(root: Path, only: list[Path] | None = None, profile: str | None = None) -> Report:
     cfg = load_config(root)
+    report = Report()
+    if cfg.get("_error"):
+        report.fail("hold.toml", cfg["_error"])
+        return report
     paths = {**DEFAULTS, **cfg.get("paths", {})}
     profile = (profile or cfg.get("hold", {}).get("profile") or "lite").lower()
-    report = Report()
+    check_kit_lock(root, cfg, report)
     ids = check_stage0(root, paths, report)
 
     changes_dir = root / paths["changes"]
     if only:
-        targets = [p if p.is_absolute() else root / p for p in only]
+        targets = []
+        for p in only:
+            t = (p if p.is_absolute() else root / p).resolve()
+            try:
+                t.relative_to(root)
+            except ValueError:
+                report.fail(str(p), "프로젝트 밖의 폴더입니다")
+                continue
+            targets.append(t)
     elif changes_dir.exists():
         targets = sorted(p for p in changes_dir.iterdir() if p.is_dir() and not p.name.startswith(("_", ".")))
     else:
