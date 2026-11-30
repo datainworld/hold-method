@@ -93,7 +93,8 @@ DEFAULTS: dict = {
     "legacy_allow": [],
     "frontend_suffixes": [".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte"],
     "template_suffixes": [".jinja", ".jinja2", ".j2", ".njk"],
-    "skip_dirs": ["node_modules", "dist", "build", ".next", ".nuxt", "vendor", ".venv", ".git", ".hold"],
+    "skip_dirs": ["node_modules", "dist", "build", ".next", ".nuxt", "vendor", ".venv", ".git", ".hold",
+                  "mockups", "snapshots"],   # HOLD v0.2 비주얼 도구: 제품 목업·대시보드 보존본은 제품 코드가 아니다
 }
 TYPES = {k: type(v) for k, v in DEFAULTS.items()}
 

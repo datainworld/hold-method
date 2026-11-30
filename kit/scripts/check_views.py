@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""HOLD 산출물 검사 — 원칙 H3·H8, 규칙 R05·R06.
+"""HOLD 산출물 검사 — 원칙 H3·H4·H8, 규칙 R05·R06·R19·R20.
 
 검사하는 것 (프로필에 따라 다름):
   Stage 0  이해관계자 정의서에 ID가 하나 이상 있고, 컨텍스트 뷰에 mermaid 블록이 있다
   Stage 1  intent.md 에 "## 이해관계자" 절이 있고 정의서 ID를 하나 이상 적었다
   Stage 2  spec.md 에 "## 이해관계자 영향" 절(ID 포함)과 "## 뷰" 절이 있고,
            "## 뷰" 절에 sequenceDiagram 이 있다 (Standard 이상은 컴포넌트 뷰도 필수)
-  Stage 3  plan.md 에 "## 모듈별 작업 범위" 절이 있다
+           "## 요구사항" 절에 RQ-ID 가 붙은 요구사항이 하나 이상 있다 (R19)
+  Stage 3  plan.md 에 "## 모듈별 작업 범위" 절과 "## 일정" 표가 있다 (R20)
   공통     산출물에 적힌 SH-ID 가 모두 정의서에 있다
+           RQ-ID 가 프로젝트 전체에서 유일하고, plan·테스트·목업·이슈의 RQ 참조가 모두 정의돼 있다 (R19)
+           일정 표·이슈의 날짜와 상태 값이 정해진 형식이다 (R20) — gen_dashboard.py 의 검사를 함께 돌린다
            mermaid 블록이 렌더링된다 (mmdc 가 설치된 경우에만, 없으면 경고)
 
 사용법:
@@ -33,6 +36,7 @@ except ModuleNotFoundError:  # Python < 3.11
     tomllib = None  # type: ignore[assignment]
 
 SH_ID = re.compile(r"\bSH-[A-Z]\d{2,3}\b")
+RQ_LINE = re.compile(r"^\s*[-*]\s*RQ-\d{3,4}\s*[:：]", re.M)
 MERMAID_BLOCK = re.compile(r"```mermaid\s*\n(.*?)```", re.S)
 COMPONENT_KINDS = ("C4Component", "C4Container", "flowchart", "graph ")
 SKIP_LINE = re.compile(r"^\s*>?\s*생략\s*:", re.M)
@@ -161,6 +165,11 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
             report.fail(rel / "spec.md", "'## 이해관계자 영향' 절이 없습니다")
         elif not SH_ID.search(impact):
             report.fail(rel / "spec.md", "'## 이해관계자 영향' 절에 정의서 ID(SH-…)가 없습니다")
+        reqs = find_section(secs, "요구사항")
+        if reqs is None:
+            report.fail(rel / "spec.md", "'## 요구사항' 절이 없습니다")
+        elif not RQ_LINE.search(reqs):
+            report.fail(rel / "spec.md", "'## 요구사항'에 RQ-ID 가 붙은 요구사항이 없습니다. 예: - RQ-001: 도시와 인원을 받아 후보를 돌려준다 (R19)")
         views = find_section(secs, "뷰")
         if views is None:
             report.fail(rel / "spec.md", "'## 뷰' 절이 없습니다")
@@ -176,9 +185,29 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
 
     if plan.exists():
         text = plan.read_text(encoding="utf-8")
-        if find_section(sections(text), "모듈별 작업 범위") is None:
+        psecs = sections(text)
+        if find_section(psecs, "모듈별 작업 범위") is None:
             report.fail(rel / "plan.md", "'## 모듈별 작업 범위' 절이 없습니다 (모듈 = worktree 단위)")
+        if find_section(psecs, "일정") is None:
+            report.fail(rel / "plan.md", "'## 일정' 표가 없습니다. 작업·모듈·요구사항·예정 시작·예정 완료·실제 완료·상태 (R20)")
         check_ids(text, ids, rel / "plan.md", report)
+
+
+def check_trace(root: Path, only: list[Path] | None, report: Report) -> None:
+    """요구사항 추적 정합성 (R19·R20). gen_dashboard.py 가 같은 폴더에 있으면 그 검사를 함께 돌린다."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import gen_dashboard  # noqa: E402 — 키트가 설치한 scripts/gen_dashboard.py
+    except ImportError:
+        report.warn("scripts/gen_dashboard.py 가 없어 요구사항 추적 검사(R19)를 생략했습니다")
+        return
+    errors, _warnings = gen_dashboard.validate(root)
+    if only:  # 변경 하나만 검사할 때는 그 변경의 오류만 (나머지는 커밋 전 전체 검사가 잡는다)
+        prefixes = [p.relative_to(root).as_posix() + "/" if p.is_absolute() else p.as_posix() + "/" for p in only]
+        errors = [e for e in errors if any(e.startswith(px) for px in prefixes)]
+    for e in errors:
+        where, _, msg = e.partition(": ")
+        report.fail(where, msg)
 
 
 def run(root: Path, only: list[Path] | None = None, profile: str | None = None) -> Report:
@@ -198,6 +227,7 @@ def run(root: Path, only: list[Path] | None = None, profile: str | None = None) 
     for change in targets:
         if change.is_dir():
             check_change(change, root, ids, profile, report)
+    check_trace(root, targets if only else None, report)
     if not shutil.which("mmdc"):
         report.warn("mmdc(mermaid-cli)가 없어 렌더 검사를 생략했습니다. 설치: npm i -g @mermaid-js/mermaid-cli")
     return report

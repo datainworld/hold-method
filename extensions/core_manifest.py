@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """HOLD 코어 동결 매니페스트 — 확장 규약 조건 3("확장은 코어 파일을 바꾸지 않는다")의 기계 증명.
 
-코어 = method/ (본문·부록), kit/, tests/, examples/, method-adr/0001-*.md
-동결 시점의 코어 파일 목록과 내용 해시를 extensions/core-v0.1.sha256 에 적어 두고,
+코어 = method/ (본문·부록), kit/, tests/, examples/, 판 ADR (method-adr/0001, 0003~0005)
+판을 낸 시점의 코어 파일 목록과 내용 해시를 extensions/core-v<판>.sha256 에 적어 두고 (v0.1 매니페스트는 기록으로 남김),
 지금의 코어가 그와 같은지 검사합니다. 줄바꿈(CRLF/LF)은 같게 취급합니다 (Windows 체크아웃 대비).
 
 사용법:
@@ -17,10 +17,11 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-MANIFEST = REPO / "extensions" / "core-v0.1.sha256"
+CORE_VERSION = "0.2"
+MANIFEST = REPO / "extensions" / f"core-v{CORE_VERSION}.sha256"
 CORE_DIRS = ["method", "kit", "tests", "examples"]
-CORE_GLOBS = ["method-adr/0001-*.md"]
-SKIP_PARTS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+CORE_GLOBS = ["method-adr/0001-*.md", "method-adr/0003-*.md", "method-adr/0004-*.md", "method-adr/0005-*.md"]
+SKIP_PARTS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hold"}
 
 
 def core_files(repo: Path = REPO) -> list[Path]:
@@ -66,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--write", action="store_true")
     args = ap.parse_args(argv)
     if args.write:
-        lines = ["# HOLD 코어 v0.1 동결 매니페스트 (sha256, 줄바꿈 LF 정규화). 코어 판을 올릴 때만 사람이 다시 씁니다."]
+        lines = [f"# HOLD 코어 v{CORE_VERSION} 매니페스트 (sha256, 줄바꿈 LF 정규화). 코어 판을 올릴 때만 사람이 ADR 과 함께 새로 씁니다."]
         lines += [f"{h}  {p}" for p, h in current().items()]
         MANIFEST.write_text("\n".join(lines) + "\n", encoding="utf-8")
         print(f"매니페스트를 썼습니다: {len(lines) - 1}개 파일")
@@ -75,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     for p in problems:
         print("FAIL " + p)
     if not problems:
-        print(f"OK  코어 v0.1 파일 {len(recorded())}개가 동결 시점과 같습니다")
+        print(f"OK  코어 v{CORE_VERSION} 파일 {len(recorded())}개가 판을 낸 시점과 같습니다")
     return 1 if problems else 0
 
 

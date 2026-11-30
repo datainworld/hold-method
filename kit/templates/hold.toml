@@ -2,7 +2,7 @@
 # 키트의 훅과 스크립트가 이 파일을 읽습니다.
 
 [hold]
-version = "0.1"
+version = "0.2"          # 이 프로젝트가 고정한 HOLD 판 (8장: 동결은 프로젝트 단위)
 profile = "lite"          # lite | standard | regulated
 
 [paths]
@@ -12,6 +12,18 @@ changes = "changes"                         # 변경 단위 폴더: changes/<YYY
 contracts = "app/contracts"                 # 계약 패키지 (Stage 2.5)
 generated_views = "docs/architecture/views/generated"
 hook_log = ".hold/logs/hooks.jsonl"         # 측정용 훅 로그 (Git 밖)
+module_map = "docs/architecture/module-map.md"
+modules = "app/modules"                     # 모듈 의존 사실 뷰를 만들 때 읽는 곳
+agent = "app/agent"
+adr = "docs/adr"
+issues = "docs/issues"                      # 이슈 관리표: ISS-<번호>-<이름>.md
+mockups = "docs/mockups"                    # 제품 목업: *.html
+dashboard = ".hold/dashboard/index.html"    # 비주얼 도구 (생성물, Git 밖)
+snapshots = "docs/hold/snapshots"           # 게이트 보존본 (Regulated 감리 제출)
+
+[dashboard]
+# 폐쇄망이면 mermaid ESM 파일을 내려받아 로컬 경로를 적습니다.
+# mermaid_src = "file:///C:/tools/mermaid.esm.min.mjs"
 
 [protect]
 # H1 사람의 역할: 아래 경로는 사람만 수정합니다.

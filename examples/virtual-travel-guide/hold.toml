@@ -2,7 +2,8 @@
 # 키트의 훅과 스크립트가 이 파일을 읽습니다.
 
 [hold]
-version = "0.1"
+name = "가상 여행 가이드 (예제)"
+version = "0.2"
 profile = "lite"          # lite | standard | regulated
 
 [paths]
@@ -12,6 +13,8 @@ changes = "changes"                         # 변경 단위 폴더: changes/<YYY
 contracts = "app/contracts"                 # 계약 패키지 (Stage 2.5)
 generated_views = "docs/architecture/views/generated"
 hook_log = ".hold/logs/hooks.jsonl"         # 측정용 훅 로그 (Git 밖)
+issues = "docs/issues"
+mockups = "docs/mockups"
 
 [protect]
 # H1 사람의 역할: 아래 경로는 사람만 수정합니다.

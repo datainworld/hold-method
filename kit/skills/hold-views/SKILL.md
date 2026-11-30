@@ -1,6 +1,6 @@
 ---
 name: hold-views
-description: HOLD 필수 뷰(C4·UML 다이어그램)를 Mermaid로 그린다. intent.md·spec.md·plan.md·사고 기록을 쓰거나, 시스템 컨텍스트 뷰를 만들거나, 다이어그램을 고칠 때 사용한다.
+description: HOLD 필수 뷰(C4·UML 다이어그램)와 비주얼 도구(대시보드·목업)를 만든다. intent.md·spec.md·plan.md·사고 기록을 쓰거나, 시스템 컨텍스트 뷰를 만들거나, 다이어그램·목업을 고치거나, 대시보드를 갱신할 때 사용한다.
 ---
 # HOLD 필수 뷰
 
@@ -32,5 +32,17 @@ description: HOLD 필수 뷰(C4·UML 다이어그램)를 Mermaid로 그린다. i
 - 가운데 시스템, 왼쪽 사람(subgraph 사람), 오른쪽 연관 시스템(subgraph 연관 시스템).
 - 선에는 무엇을 주고받는지 짧게 적는다.
 
+## 비주얼 도구 3종 (대시보드)
+단계별 뷰는 변경 하나를 설명한다. 비주얼 도구는 **프로젝트 전체**를 한 화면에 보여 준다. `python scripts/gen_dashboard.py`가 산출물에서 만들고, 손으로 고치지 않는다.
+
+| 도구 | 원본 (여기를 고치면 그림이 바뀐다) |
+|---|---|
+| 공정 현황 | spec의 `## 요구사항` RQ-ID, plan의 `## 일정` 표, `docs/issues/ISS-*.md`, 테스트 안의 RQ-ID |
+| 아키텍처 | 컨텍스트 뷰, 모듈 지도, `app/modules` import(사실), 계약 클래스 뷰(사실), spec 시퀀스 뷰, 정의서, ADR |
+| 제품 목업 | `docs/mockups/*.html` (첫 줄 표식 `<!-- hold-mockup: 요구사항=RQ-…; 상태=draft; 변경=… -->`) |
+
+- 테스트가 어떤 요구사항을 검증하는지 docstring에 RQ-ID를 적는다. 그래야 추적표가 "완료"가 된다.
+- 목업은 외부 스크립트·폰트 없는 한 파일 HTML로 만든다. 승인은 사람이 `상태=approved`로 바꾼다.
+
 ## 다 그리면
-`python scripts/check_views.py`를 돌리고 출력을 보고한다. mermaid-cli(`mmdc`)가 있으면 렌더링까지 검사한다.
+`python scripts/check_views.py`와 `python scripts/gen_dashboard.py`를 돌리고 출력을 보고한다. mermaid-cli(`mmdc`)가 있으면 렌더링까지 검사한다.

@@ -1,6 +1,8 @@
 # HOLD 웹 프런트엔드 확장 web-0.1 — Modern Web Guidance 통합
 
-> 확장 **web-0.1** (2026-11-12) · HOLD 코어 v0.1과 함께 씀 · 코어 파일 무수정 · 근거 등급: **가설** (실증 0회)
+> 확장 **web-0.1** (2026-11-12) · HOLD 코어 v0.1·v0.2와 함께 씀 · 코어 파일 무수정 · 근거 등급: **가설** (실증 0회)
+>
+> **v0.2 (2026-12-01):** 이 문서의 방법론 부분은 본문 [9장](../../method/09-web.md)으로 편입되었습니다. 이 README는 키트 설치·운영 설명서로 남습니다. 기본 설치는 승인, `--with-guard`는 4차 재검토 전까지 미승인입니다 ([ADR 0002](../../method-adr/0002-web-extension-mwg.md), [ADR 0005](../../method-adr/0005-web-binding-merge-core-hook.md)). 제품 목업(`mockups/`)과 대시보드 보존본(`snapshots/`)은 레거시 검사에서 뺍니다.
 > 확장 규약: [extensions/README.md](../README.md) · 결정 기록: [ADR 0002](../../method-adr/0002-web-extension-mwg.md) · 적대적 리뷰 원문: [1차](../../method-adr/0002-adversarial-review.md), [2차](../../method-adr/0002-adversarial-review-2.md), [3차](../../method-adr/0002-adversarial-review-3.md)
 
 이 문서는 웹 UI가 있는 HOLD 프로젝트에 Google Chrome 팀의 **Modern Web Guidance**(이하 MWG)를 들이는 방법입니다. 한 줄로 줄이면 이렇습니다.
@@ -342,8 +344,8 @@ cd extensions/web/tests && python -m pytest -q
 
 ## 12. 개정
 
-- **v0.2 편입 준비**: [v0.2-merge/](v0.2-merge/README.md)에 방법론 본문 9장 초안, 코어 파일별 변경 계획, 판정 체크리스트가 있습니다. 코어는 아직 고치지 않았습니다.
+- **v0.2 편입**: 방법론 본문은 9장으로 편입, 코어 훅 약점은 v0.2에서 수정했습니다. 준비물([v0.2-merge/](v0.2-merge/README.md))은 이력으로 남깁니다.
 
 - 확장의 판 번호는 `web-0.N`입니다. 발행 전 적대적 리뷰가 필수입니다(확장 규약 5).
 - **MWG 버전을 올리는 것은 방법론 개정이 아니라 프로젝트의 변경입니다.** `changes/<YYYYMMDD-mwg-x.y.z>/intent.md`에 이유를 적고, 사람이 `sync.py --pin x.y.z`를 실행합니다. `guides.json`과 `lock.json`의 차이가 같은 커밋에 남습니다.
-- v0.2 회고에서 판정할 것: 확장 규약을 8장에 넣을지, 확장을 코어로 올릴지, R14~R18 각각의 유지·수정·삭제, 지원 브라우저 매트릭스 뷰.
+- 실증 회고에서 판정할 것: 키트를 코어로 올릴지, R14~R18 각각의 유지·수정·삭제, `--with-guard` 승인 여부, 지원 브라우저 매트릭스 뷰. (확장 규약의 8장 편입은 v0.2에서 했습니다.)

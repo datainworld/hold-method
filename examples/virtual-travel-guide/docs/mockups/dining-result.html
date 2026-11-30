@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- hold-mockup: 요구사항=RQ-001,RQ-003,RQ-004; 상태=approved; 변경=20261108-dining -->
+<!-- 가상 예제의 제품 목업 (의도 뷰). 실제 코드가 아니라 완성되면 이렇게 보인다는 그림입니다. -->
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>식당 추천 결과</title>
+<style>
+  body { margin:0; font:15px/1.5 system-ui,"Malgun Gothic",sans-serif; background:#f5f5f4; }
+  .phone { width:360px; margin:24px auto; background:#fff; border-radius:24px; box-shadow:0 4px 24px rgba(0,0,0,.08); overflow:hidden; }
+  .bar { padding:14px 18px; font-weight:600; border-bottom:1px solid #e7e5e4; }
+  .body { padding:12px 18px 18px; }
+  .item { padding:10px 0; border-bottom:1px solid #f5f5f4; }
+  .item b { display:block; } .item small { color:#78716c; }
+  .tag { font-size:11px; padding:2px 6px; border-radius:8px; background:#fef3c7; color:#92400e; margin-left:6px; }
+  .fail { margin-top:12px; font-size:13px; background:#fef2f2; color:#991b1b; padding:8px 10px; border-radius:8px; }
+  .note { font-size:11px; color:#78716c; border-left:3px solid #0f766e; padding-left:8px; margin:10px 0 0; }
+</style></head>
+<body>
+<div class="phone">
+  <div class="bar">내일 점심 · 교토 · 2명 · 채식</div>
+  <div class="body">
+    <div class="item"><b>채소 덮밥집</b><small>가격대 1 · 고기·생선 없음 확인</small></div>
+    <div class="item"><b>재료 정보 없는 카페</b><span class="tag">확인 필요</span><small>가격대 2 · 재료 정보가 없어 직접 확인이 필요합니다</small></div>
+    <div class="note">RQ-003: 재료를 모르면 빼지 않고 "확인 필요"로 남긴다 · 제외된 2곳(육수에 고기·생선)은 보이지 않음 (RQ-002)</div>
+    <div class="fail">식당 검색에 실패하면: "식당 검색은 지금 안 됩니다. 나머지 일정은 그대로 완성했어요." (RQ-004)</div>
+  </div>
+</div>
+</body></html>

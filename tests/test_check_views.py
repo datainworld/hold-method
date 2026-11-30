@@ -1,4 +1,4 @@
-"""R05·R06: 정의서 ID와 필수 뷰 검사 — 빠뜨리면 실패하고, 갖추면 통과하는지."""
+"""R05·R06·R19·R20: 정의서 ID, 필수 뷰, 요구사항 ID, 일정 표 검사 — 빠뜨리면 실패하고, 갖추면 통과하는지."""
 from conftest import run_hook, run_script, write
 
 INTENT_OK = """# Intent: 식당 추천
@@ -20,6 +20,8 @@ sequenceDiagram
 ```"""
 
 SPEC_OK = f"""# Spec: 식당 추천
+## 요구사항
+- RQ-001: 식사 조건에 맞는 식당을 추천한다
 ## 이해관계자 영향
 | ID | 방향 | 내용 | 승인 |
 |---|---|---|---|

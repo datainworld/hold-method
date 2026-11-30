@@ -64,3 +64,54 @@ def test_차단은_측정용_로그에_남는다(project):
     run_hook(project, "protect_paths.py", {"tool_name": "Edit", "tool_input": {"file_path": "app/contracts/a.py"}})
     log = (project / ".hold/logs/hooks.jsonl").read_text(encoding="utf-8")
     assert '"verdict": "block"' in log
+
+
+# v0.2: 웹 확장 리뷰(ADV)가 확인한 코어 훅 우회를 막는다
+@pytest.mark.parametrize("cmd", [
+    "git show --output=app/contracts/dining.py HEAD:README.md",     # 읽기 명령의 쓰기 옵션
+    "git diff -o tests/golden/x.py",
+    "rm -rf tests/gold?n",                                          # 글롭
+    "rm -rf app/*",
+    "rm -rf .c?aude/hooks",
+    "rm tests/{golden,evals}/x.py",                                 # 중괄호
+    "rm APP/CONTRACTS/dining.py",                                   # 대소문자 (Windows)
+    "cp x.toml HOLD.TOML",
+    "cp x 'hold.toml::$DATA'",                                      # NTFS 대체 스트림
+    "cp x 'hold.toml. '",                                           # 끝의 점·공백
+    "bash -c 'rm tests/golden/a.py'",                               # 중첩 셸
+    "echo $(rm -f hold.toml)",                                      # 명령 치환
+    "env FOO=1 rm hold.toml",                                       # 래퍼
+    "python -c \"open('app/contracts/a.py','w').write('')\"",     # 인라인 코드
+    "Remove-Item app/contracts/dining.py",                          # PowerShell
+])
+def test_v02_우회도_차단된다(project, cmd):
+    res = run_hook(project, "protect_paths.py", {"tool_name": "Bash", "tool_input": {"command": cmd}})
+    assert res.returncode == 2, cmd
+
+
+def test_해석할_수_없는데_보호_경로가_보이면_막는다(project):
+    res = run_hook(project, "protect_paths.py", {"tool_name": "Bash", "tool_input": {"command": "rm 'hold.toml"}})
+    assert res.returncode == 2
+    res = run_hook(project, "protect_paths.py", {"tool_name": "Bash", "tool_input": {"command": "echo 'x"}})
+    assert res.returncode == 0
+
+
+@pytest.mark.parametrize("path", ["APP/Contracts/dining.py", "hold.toml::$DATA", "HOLD.toml.", "./hold.toml"])
+def test_파일_도구의_대소문자_NTFS_변형도_차단된다(project, path):
+    res = run_hook(project, "protect_paths.py", {"tool_name": "Write", "tool_input": {"file_path": path}})
+    assert res.returncode == 2, path
+
+
+@pytest.mark.parametrize("cmd", [
+    "git show HEAD:app/contracts/dining.py",
+    "git diff -- tests/golden",
+    "git log --oneline -- hold.toml",
+    "rm -rf build/* dist",
+    "cp app/modules/dining/api.py /tmp/backup.py",
+    "grep -r RQ- tests/golden",
+    "python scripts/gen_dashboard.py --check",
+    "rm tests/test_*.py",
+])
+def test_v02_정상_작업은_계속_허용된다(project, cmd):
+    res = run_hook(project, "protect_paths.py", {"tool_name": "Bash", "tool_input": {"command": cmd}})
+    assert res.returncode == 0, (cmd, res.stderr)

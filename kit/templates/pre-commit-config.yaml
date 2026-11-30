@@ -3,7 +3,7 @@ repos:
   - repo: local
     hooks:
       - id: hold-check-views
-        name: HOLD 산출물·필수 뷰 검사 (R05·R06)
+        name: HOLD 산출물·필수 뷰·요구사항 추적 검사 (R05·R06·R19·R20)
         entry: python scripts/check_views.py
         language: system
         pass_filenames: false

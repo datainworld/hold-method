@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent  # hold-method/kit
+HOLD_VERSION = "0.2"
 
 # (키트 안 원본, 프로젝트 안 위치)
 COPIES = [
@@ -22,9 +23,11 @@ COPIES = [
     ("hooks/post_edit.py", ".claude/hooks/post_edit.py"),
     ("scripts/check_views.py", "scripts/check_views.py"),
     ("scripts/gen_views.py", "scripts/gen_views.py"),
+    ("scripts/gen_dashboard.py", "scripts/gen_dashboard.py"),
     ("skills/hold-intent/SKILL.md", ".claude/skills/hold-intent/SKILL.md"),
     ("skills/hold-architecture/SKILL.md", ".claude/skills/hold-architecture/SKILL.md"),
     ("skills/hold-views/SKILL.md", ".claude/skills/hold-views/SKILL.md"),
+    ("skills/hold-report/SKILL.md", ".claude/skills/hold-report/SKILL.md"),
     ("templates/CLAUDE.md", "CLAUDE.md"),
     ("templates/stakeholders.md", "docs/architecture/stakeholders.md"),
     ("templates/context.md", "docs/architecture/views/context.md"),
@@ -34,12 +37,14 @@ COPIES = [
     ("templates/change/plan.md", "changes/_template/plan.md"),
     ("templates/module-CLAUDE.md", "docs/hold/templates/module-CLAUDE.md"),
     ("templates/friction.md", "docs/hold/friction/_template.md"),
+    ("templates/issue.md", "docs/issues/_template.md"),
+    ("templates/mockup/_template.html", "docs/mockups/_template.html"),
     ("templates/measurement.csv", "docs/hold/measurement.csv"),
     ("templates/importlinter.example", ".importlinter"),
     ("templates/pre-commit-config.yaml", ".pre-commit-config.yaml"),
 ]
-EMPTY_DIRS = ["docs/adr", "docs/issues", "docs/architecture/views/generated", "tests/contracts", "tests/golden", "tests/evals"]
-GITIGNORE_LINES = [".env", ".env.*", ".venv/", "__pycache__/", ".hold/logs/"]
+EMPTY_DIRS = ["docs/adr", "docs/issues", "docs/mockups", "docs/architecture/views/generated", "tests/contracts", "tests/golden", "tests/evals"]
+GITIGNORE_LINES = [".env", ".env.*", ".venv/", "__pycache__/", ".hold/logs/", ".hold/dashboard/"]
 
 
 def write(dst: Path, text: str | None, src: Path | None, force: bool, done: list[str], skipped: list[str], root: Path) -> None:
@@ -102,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
             fh.write("# HOLD\n" + "\n".join(add) + "\n")
         done.append(".gitignore (+" + ", ".join(add) + ")")
 
-    print(f"HOLD v0.1 키트를 설치했습니다: {root} (profile={args.profile})")
+    print(f"HOLD v{HOLD_VERSION} 키트를 설치했습니다: {root} (profile={args.profile})")
     print(f"  새로 쓴 파일 {len(done)}개, 이미 있어 건너뛴 파일 {len(skipped)}개")
     for s in skipped:
         print(f"  - 건너뜀: {s}")
@@ -113,7 +118,8 @@ def main(argv: list[str] | None = None) -> int:
         "  1. docs/architecture/stakeholders.md 에 사람과 연관 시스템을 적는다\n"
         "  2. docs/architecture/views/context.md 에 컨텍스트 뷰를 그린다\n"
         "  3. .importlinter 의 모듈 이름을 프로젝트에 맞게 고친다\n"
-        "  4. python scripts/check_views.py 가 통과하면 커밋한다"
+        "  4. python scripts/check_views.py 가 통과하면 커밋한다\n"
+        "  5. python scripts/gen_dashboard.py 로 비주얼 도구를 만들어 .hold/dashboard/index.html 을 연다"
     )
     return 0
 

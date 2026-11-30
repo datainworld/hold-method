@@ -6,6 +6,8 @@
   - 소바집 {fish} (가쓰오 육수)     → 제외 (육수에 생선)
   - 재료 정보 없는 카페 None         → 남음, needs_check
   기대: 2곳 남음, 2곳 제외, 확인 필요 1곳
+
+검증하는 요구사항: RQ-002 (제외 재료, 육수 포함), RQ-003 (모르면 확인 필요)
 """
 from app.contracts.travel import DiningRequest, Ingredient, MealConstraint, Restaurant
 from app.modules.dining.api import apply_constraint
