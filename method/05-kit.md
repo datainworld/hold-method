@@ -4,6 +4,8 @@
 
 ## 5.1 설치
 
+가장 쉬운 길은 코딩 에이전트에게 프롬프트 한 줄로 맡기는 것입니다. 절차는 저장소 맨 위의 [INSTALL.md](../INSTALL.md)에 있습니다. 에이전트가 최신 판 태그를 받아 아래 스크립트를 실행하고, 보호 훅을 시험하고, 사람과 함께 착수 문서 초안을 씁니다. 직접 설치할 때는 아래 명령을 씁니다.
+
 ```bash
 python kit/scripts/hold_init.py --target ../my-project --profile lite     # 새 설치 (사람이 실행)
 python kit/scripts/hold_init.py --target ../my-project --upgrade          # 판 올리기 (8장 절차)
@@ -12,7 +14,12 @@ python kit/scripts/hold_init.py --target ../my-project --upgrade          # 판 
 - 이미 있는 파일은 덮어쓰지 않습니다. 사람이 고친 CLAUDE.md, 정의서, 승인 기록은 재설치·업그레이드해도 남습니다.
 - 프로젝트가 고정한 판(`hold.toml`의 `version`)과 키트 판이 다르면 아무것도 쓰지 않고 멈춥니다. `--upgrade`는 사람이 판을 먼저 고친 뒤에만 키트 소유 파일(훅, 스크립트, 스킬, 양식)을 교체합니다.
 - 설치할 때마다 `docs/hold/kit.lock.json`에 판과 키트 파일 해시를 남기고, `check_views.py`가 이것과 대조합니다.
-- `.claude/settings.json`이 이미 있으면 `.claude/settings.hold.json`으로 따로 쓰고, 합치는 방법을 안내합니다.
+- `.claude/settings.json`이 이미 있으면 HOLD의 훅과 거부 목록만 합칩니다. 원래 항목은 그대로 두고, 예전에 넣은 HOLD 훅은 바꿔 끼웁니다. JSON을 읽지 못하면 `.claude/settings.hold.json`으로 따로 쓰고 직접 합치라고 알립니다.
+- 첫 설치 때 `CLAUDE.md`가 이미 있으면 HOLD 규칙을 `CLAUDE.hold.md`로 쓰고, 기존 `CLAUDE.md` 끝에 가져오기 한 줄(`@CLAUDE.hold.md`)만 더합니다.
+- `AGENTS.md`가 없으면 `CLAUDE.md`를 가리키는 `AGENTS.md`를 씁니다. Claude Code가 아닌 코딩 에이전트를 위한 것입니다. 그런 에이전트에서는 훅이 돌지 않으므로 pre-commit과 CI가 지킵니다.
+- 훅과 pre-commit의 파이썬 명령은 이 컴퓨터에서 찾을 수 있는 이름(Windows는 `python`, 그 밖에는 `python3`가 있으면 `python3`)으로 씁니다.
+- 설치 끝에 보호 훅을 실제로 불러 보호 경로 편집을 막는지 시험합니다("보호 훅 시험: 통과"). 실패하면 종료 코드 1입니다.
+- 처음 설치는 사람이 시킨 코딩 에이전트가 실행해도 됩니다. 설치된 프로젝트에서는 보호 훅이 에이전트의 실행을 막으므로, 판 올리기는 사람이 합니다.
 - `.gitignore`에 `.env`, `.venv/`, `.hold/logs/` 등을 더합니다.
 - 선택: `pip install pre-commit && pre-commit install`로 커밋 전 검사를 켭니다.
 

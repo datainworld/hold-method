@@ -2,6 +2,16 @@
 
 판 번호 규칙: `v0.N`은 설계 검토(ADR, 적대적 리뷰, 키트 테스트, 사람의 승인)를 거친 개정판, `v0.N.x`는 작업을 막는 결함만 고친 패치입니다. 근거 등급은 판과 따로 실증으로만 오릅니다(v0.2부터, [ADR 0003](method-adr/0003-edition-evidence-split.md)). 자세한 규칙은 [method/08-revision.md](method/08-revision.md). `extensions/`의 확장은 코어 판과 따로 `<이름>-0.N`으로 적습니다.
 
+## v0.2.1 — 2026-12 (패치: 누구나 설치)
+
+방법론 본문과 사람의 절차는 그대로입니다. 설치를 막던 결함과 설치 안내만 고쳤습니다.
+
+- **결함:** 훅 명령이 `python`으로 고정돼, `python3`만 있는 macOS·Linux에서는 보호 훅이 돌지 않았습니다. 이제 설치하는 컴퓨터에서 찾을 수 있는 이름을 씁니다(훅, pre-commit, 웹 확장 훅).
+- **프롬프트 한 줄 설치:** [INSTALL.md](INSTALL.md) — 코딩 에이전트가 최신 판 태그를 받아 설치하고, 보호 훅을 시험하고, 사람과 함께 착수 문서 초안을 써서 확인받습니다. 판 올리기는 사람이 실행합니다.
+- **설치 스크립트:** 기존 `.claude/settings.json`에 HOLD 훅을 자동으로 합침, 기존 `CLAUDE.md`는 그대로 두고 `@CLAUDE.hold.md` 한 줄만 더함, 다른 코딩 에이전트를 위한 `AGENTS.md`, 설치 끝의 보호 훅 시험, 착수 안내 출력.
+- **CI:** 이 저장소에 GitHub Actions — Windows·macOS·Linux 빈 폴더 설치 시험과 전체 테스트.
+- 키트 판 표기(`hold.toml [hold].version`)는 `0.2` 그대로입니다. v0.2 프로젝트는 `--upgrade`로 받습니다.
+
 ## v0.2 — 2026-12 (설계 검토판)
 
 처음 읽을 곳: [method/HOLD.md](method/HOLD.md) (한 장 요약).

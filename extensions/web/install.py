@@ -36,7 +36,8 @@ sys.path.insert(0, str(KIT / "hold-web"))
 import common as c  # noqa: E402
 
 MARK = re.compile(r"<!-- hold-web:start.*?<!-- hold-web:end -->\n?", re.S)
-HOOK_CMD = "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/web_guard.py\""   # 작업 폴더가 바뀌어도 찾도록 (v0.2 리뷰)
+PY = "python" if os.name == "nt" else ("python3" if shutil.which("python3") else "python")   # 코어 hold_init 과 같은 규칙
+HOOK_CMD = f"{PY} \"$CLAUDE_PROJECT_DIR/.claude/hooks/web_guard.py\""   # 작업 폴더가 바뀌어도 찾도록 (v0.2 리뷰)
 HOOK_ENTRIES = {
     "PreToolUse": "Bash|Edit|Write|MultiEdit|NotebookEdit",
     "PostToolUse": "Bash|Edit|Write|MultiEdit",
