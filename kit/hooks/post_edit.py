@@ -90,16 +90,23 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
         if rel.parts[: len(changes.parts)] == changes.parts and len(rel.parts) > len(changes.parts) + 1:
             only = [root / changes / rel.parts[len(changes.parts)]]
         report = check_views.run(root, only)
-        failures += [f"[R4] {f}" for f in report.failures]
+        failures += [f"[{'R2' if '(R2)' in f else 'R4'}] {f}" for f in report.failures]
 
     issues = Path(paths.get("issues", "docs/issues"))
     mockups = Path(paths.get("mockups", "docs/mockups"))
-    if (rel.parent == issues and rel.suffix == ".md") or (rel.parent == mockups and rel.suffix == ".html"):
+    adr = Path(paths.get("adr", "docs/adr"))
+    shared = ((rel.parts[: len(issues.parts)] == issues.parts and rel.suffix == ".md")
+              or (rel.parts[: len(mockups.parts)] == mockups.parts and rel.suffix == ".html")
+              or (rel.parts[: len(adr.parts)] == adr.parts and rel.suffix == ".md"))
+    if shared:
+        # 이 파일 자체의 오류 + 이 파일을 묶은 변경 승인이 깨졌다는 오류 (목업·ADR 을 고친 경우)
         sys.path.insert(0, str(root / "scripts"))
         try:
             import gen_dashboard  # noqa: E402
             errors, _ = gen_dashboard.validate(root)
-            failures += [f"[R4] {e}" for e in errors if e.startswith(rel.as_posix() + ":")]
+            mine = rel.as_posix()
+            failures += [f"[{'R2' if '(R2)' in e else 'R4'}] {e}" for e in errors
+                         if e.startswith(mine + ":") or (" " + mine) in e]
         except ImportError:
             pass
 
@@ -146,7 +153,7 @@ def protected_changes(root: Path, cfg: dict) -> list[str]:
 
 def rules_of(failures: list[str]) -> list[str]:
     """실패 메시지 앞의 [R…] 표시를 모아 규칙 ID 목록으로 (방법론 점검표용)."""
-    return [m.group(1) for f in failures if (m := re.match(r"\[(R\d)\]", f))]
+    return sorted({m.group(1) for f in failures if (m := re.match(r"\[(R\d)\]", f))})   # 실행 한 번에 규칙당 1
 
 
 def main() -> int:

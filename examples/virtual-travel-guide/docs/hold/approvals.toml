@@ -4,11 +4,11 @@
 [[approval]]
 file = "changes/20261108-dining"
 part = ""
-sha256 = "e5eee4b51c993d650f5ffa54a993ee1e622b9eaaf2bd470693280a5958daf90a"
+sha256 = "89a5d98faf6d38d0fe6495d8b6c5f5c6273474cef5255fdc9bb222910f2ccb83"
 by = "SH-U01"
 date = "2026-11-09"
 parts = [
-  "changes/20261108-dining/spec.md#요구사항=168b6a797662450ad95f784d7ed9a63a6798e676f34e99e9ca6b7dd99f1dbb54",
+  "changes/20261108-dining/spec.md#결정 절=6da8f55d41b140ce8be13df4e4e2dde04640f63be77ba3642c3225af119b64ba",
   "docs/adr/0001-dining-module.md=c38182af47c340ea743638e8428c5f4515d9f33457069d9192e6183bc61d95b9",
   "docs/mockups/dining-result.html=5197ac8dd8de397c7f9becfa9399d26a7380d01ed4da9b116414877b461372a0",
 ]

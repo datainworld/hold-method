@@ -47,6 +47,7 @@ DEFAULT_PROTECTED = [
     "tests/golden/",
     "tests/evals/",
     "docs/architecture/stakeholders.md",
+    "docs/architecture/module-map.md",
     "docs/hold/approvals.toml",
     "docs/hold/kit.lock.json",
     "docs/hold/snapshots/",

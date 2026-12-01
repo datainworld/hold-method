@@ -311,7 +311,7 @@ cd extensions/web/tests && python -m pytest -q
 
 ## 10. 측정
 
-웹 확장의 측정은 코어 측정 시트와 섞지 않고 `docs/hold/web-measurement.csv`에 적습니다(확장 규약 6). 원자료는 `python .claude/hold-web/web_check.py --metrics`가 훅 로그에서 집계합니다.
+웹 규칙 W1·W2는 대시보드의 방법론 점검표에 자기 줄로 나옵니다(확장 규약 6). MWG에만 있는 세부 수치는 `python .claude/hold-web/web_check.py --metrics`가 훅 로그에서 집계해 `docs/hold/web-measurement.csv`에 씁니다. 사람이 채우는 칸은 없습니다.
 
 | 열 | 뜻 |
 | --- | --- |

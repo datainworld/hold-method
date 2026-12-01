@@ -39,7 +39,7 @@ description: HOLD 필수 뷰(C4·UML 다이어그램)와 비주얼 도구(대시
 |---|---|
 | 공정 현황 | spec의 `## 요구사항` RQ-ID, plan의 `## 일정` 표, `docs/issues/ISS-*.md`, 테스트 docstring의 RQ-ID, 승인 기록, 훅 로그·마찰 기록(방법론 점검표) |
 | 아키텍처 | 컨텍스트 뷰, 모듈 지도, `app/modules` import(사실), 계약 클래스 뷰(사실), spec 시퀀스 뷰, 정의서, ADR |
-| 제품 목업 | `docs/mockups/*.html` (첫 줄 표식 `<!-- hold-mockup: 요구사항=RQ-…; 변경=… -->`) |
+| 제품 목업 | `docs/mockups/*.html` (맨 위 표식 `<!-- hold-mockup: 요구사항=RQ-…; 변경=… -->`) |
 
 - 테스트가 어떤 요구사항을 검증하는지 docstring에 RQ-ID를 적는다. 그래야 추적표가 "완료"가 된다.
 - 목업은 외부 스크립트·폰트 없는 한 파일 HTML로 만든다. 승인은 변경 승인(`approve.py changes/<폴더>`) 때 함께 된다.

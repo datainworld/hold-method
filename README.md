@@ -48,10 +48,10 @@ python kit/scripts/hold_init.py --target ../my-project --profile lite
 
 # 2. 설치된 것 확인
 cd ../my-project
-python scripts/check_views.py          # 정의서·intent·spec의 필수 절과 뷰 검사
+python scripts/check_views.py          # 정의서·spec·plan의 필수 절과 뷰 검사
 python scripts/gen_views.py --check    # 계약에서 생성한 사실 뷰가 최신인지 검사
 python scripts/gen_dashboard.py        # 비주얼 도구 → .hold/dashboard/index.html 을 브라우저로 연다
-python scripts/approve.py changes/<id>/spec.md --by <ID>   # 사람의 승인 기록 (사람이 실행)
+python scripts/approve.py changes/<폴더>   # 변경 승인 (관문 1, 사람이 실행. 승인자는 git user.name)
 ```
 
 설치 후 할 일은 `docs/architecture/stakeholders.md`(이해관계자 정의서)와 `docs/architecture/views/context.md`(시스템 컨텍스트 뷰)를 채우는 것입니다. 이것이 착수입니다. 그다음은 [HOLD 한 장](method/HOLD.md)의 "관문 셋"을 따릅니다.

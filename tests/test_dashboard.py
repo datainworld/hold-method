@@ -46,10 +46,12 @@ def setup(project, status="approved", rq2="RQ-002", state="진행"):
     write(project, "docs/architecture/stakeholders.md", STAKE)
     write(project, "docs/architecture/views/context.md", "```mermaid\nflowchart LR\n A-->B\n```\n")
     write(project, "changes/20261101-search/spec.md", SPEC)
-    write(project, "changes/20261101-search/plan.md", PLAN.format(rq2=rq2, state=state))
+    write(project, "changes/20261101-search/plan.md", PLAN.format(rq2="RQ-002", state="진행"))
     if status == "approved":
         res = approve(project, "changes/20261101-search")
         assert res.returncode == 0, res.stderr
+    # 승인은 검사를 통과한 변경만 받는다. 계획(plan)은 승인 대상이 아니므로 승인 뒤에 고친다.
+    write(project, "changes/20261101-search/plan.md", PLAN.format(rq2=rq2, state=state))
 
 
 def test_정상_추적은_통과하고_대시보드가_생성된다(project):

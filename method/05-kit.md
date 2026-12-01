@@ -62,7 +62,7 @@ python kit/scripts/hold_init.py --target ../my-project --upgrade          # 판 
 - 사람만 실행하는 스크립트(`hold_init.py`, `approve.py`)는 막습니다.
 - 설정(`hold.toml`)을 읽지 못하면 기본 보호 목록으로 판정합니다. 훅이 실패하거나 입력이 깨지면 막습니다(fail-closed).
 - Bash 실행 전에 보호 경로의 스냅샷을 남깁니다. 실행 뒤 `post_edit.py`가 비교합니다(결과 검사).
-- 차단은 `.hold/logs/hooks.jsonl`에 남아 측정 시트의 "보호 경로 차단" 칸이 됩니다.
+- 차단은 규칙 ID와 함께 `.hold/logs/hooks.jsonl`에 남아 방법론 점검표의 "훅 작동" 칸이 됩니다(7장).
 
 **`post_edit.py` (PostToolUse, 수정 직후 · Bash 실행 직후)**
 - Bash 실행 뒤: 보호 경로가 실행 전 스냅샷과 다르면 바뀐 파일 목록과 함께 "멈추고 보고하라"를 돌려줍니다. 정적 해석이 놓친 쓰기(변수로 조립한 경로, 스크립트 파일, `ruff format .` 같은 폴더 전체 포맷)를 결과로 잡습니다. 막는 것이 아니라 바로 알리는 것입니다.
@@ -94,7 +94,7 @@ python kit/scripts/hold_init.py --target ../my-project --upgrade          # 판 
 
 `--snapshot <이름>`은 목업을 내장한 보존본을 `docs/hold/snapshots/`에 씁니다. `check_views.py`가 같은 검사를 함께 돌립니다. 생성이 실패하면 낡은 그림 대신 실패 안내를 남깁니다.
 
-**`approve.py`** — 사람의 확정을 `docs/hold/approvals.toml`에 내용 해시로 남깁니다(R2). 승인은 두 가지뿐입니다. **변경 승인**(`approve.py changes/<폴더>`)은 spec의 요구사항, 그 변경의 목업, spec이 링크한 ADR, 계약 초안을 한 번에 묶습니다. **결정 승인**(`approve.py docs/issues/ISS-….md`)은 결정 필요 이슈의 결정 절입니다. 변경과 무관한 ADR은 파일 하나로도 승인할 수 있습니다. 에이전트 세션(`CLAUDECODE`)에서는 거부하고, 보호 훅도 실행을 막습니다. `--list`는 기록과 현재 내용을 대조합니다.
+**`approve.py`** — 사람의 확정을 `docs/hold/approvals.toml`에 내용 해시로 남깁니다(R2). 승인은 두 가지뿐입니다. **변경 승인**(`approve.py changes/<폴더>`, spec 경로를 줘도 됨)은 spec의 결정 절(문제와 원하는 결과·요구사항·계약 질문), 그 변경의 목업, spec이 링크한 ADR, 계약 초안, 골든 테스트 초안을 한 번에 묶습니다. 검사(`check_views`)를 통과하지 않은 변경은 승인하지 않고, 골든 초안은 승인과 함께 `tests/golden/`에 설치합니다. 관문 2는 `--contract app/contracts/<파일>`로 계약 초안을 그 자리로 옮기고 뷰를 다시 만듭니다(옮겨도 승인은 유지). **결정 승인**(`approve.py docs/issues/ISS-….md`)은 결정 필요 이슈의 결정 절을 기록하고 이슈를 닫습니다. 변경과 무관한 ADR은 파일 하나로도 승인할 수 있습니다. 그 밖의 파일은 받지 않습니다. 승인자는 `--by`가 없으면 `git config user.name`입니다. 에이전트 세션(`CLAUDECODE`)에서는 거부하고, 보호 훅도 실행을 막습니다. `--list`는 기록과 현재 내용을 대조합니다.
 
 **`hold_init.py`** — 5.1의 설치 스크립트입니다.
 
@@ -114,7 +114,7 @@ python kit/scripts/hold_init.py --target ../my-project --upgrade          # 판 
 | R | 규칙 | 원칙 | 통제 장치 | 시점 | 강도 |
 | --- | --- | --- | --- | --- | --- |
 | R1 | 사람 소유 파일(보호 경로·비밀)은 고치지 않는다 | H1 | `protect_paths.py`(파일 도구는 정확, Bash는 정적 해석), Bash 실행 뒤 결과 검사, `.env` 읽기 차단 | 시도 순간, 실행 직후 | 부분 (Bash에서 놓친 쓰기는 막지 못하고 바로 보고) |
-| R2 | 사람이 고를 일은 고르지 않는다. 요구사항·계약 질문·아키텍처 선택·결정 필요 이슈는 사람이 답하고, 확정은 승인 기록으로 남는다 | H1·H5 | `approve.py`(사람만), `approvals.toml`(보호), 승인 뒤 변경 검사, 계약 파일은 보호 경로 | 관문 1·2, 결정 시 | 부분 (확정 기록은 강제, "고르지 않기"는 안내) |
+| R2 | 사람이 고를 일은 고르지 않는다. 요구사항·계약 질문·아키텍처 선택·결정 필요 이슈는 사람이 답하고, 확정은 승인 기록으로 남는다 | H1·H5 | `approve.py`(사람만), `approvals.toml`(보호), 결정 절·목업·ADR·초안의 승인 뒤 변경 검사(편집 직후 훅), 승인 없이 진행한 작업 검사, 계약 파일·모듈 지도는 보호 경로 | 관문 1·2, 결정 시 | 부분 (확정 기록과 승인 뒤 변경은 강제, "고르지 않기"는 안내) |
 | R3 | 모듈은 공개 창구로만 엮고, 계약을 깨지 않는다 | H3·H5·H6 | `lint-imports`, `pyright`, 계약·골든 테스트(커밋된 적 있으면 0개는 실패) | 수정 직후, 커밋 | 강제 (도구·pre-commit·CI 설치 시) |
 | R4 | 산출물은 검사기를 통과한다 | H3·H4·H8 | `check_views.py` + `gen_dashboard.py --check` (훅, pre-commit·CI) | 수정 직후, 커밋 | 강제 |
 | R5 | 그림과 대시보드는 생성하고 손으로 고치지 않는다 | H8 | `gen_views.py --check`, 산출물이 바뀔 때마다 대시보드 재생성 | 수정 직후, 커밋 | 강제 (사실 뷰 드리프트는 실패) |

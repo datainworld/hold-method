@@ -34,6 +34,7 @@ paths = [
   "tests/golden/",
   "tests/evals/",
   "docs/architecture/stakeholders.md",
+  "docs/architecture/module-map.md",   # 모듈 결정 (사람 소유, 새 모듈은 사람이 추가)
   "docs/hold/approvals.toml",       # 사람의 승인 기록 (R2)
   "docs/hold/kit.lock.json",        # 이 프로젝트가 고정한 키트 판 (8장)
   "docs/hold/snapshots/",           # 게이트 보존본

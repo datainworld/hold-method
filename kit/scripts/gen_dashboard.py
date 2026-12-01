@@ -48,7 +48,7 @@ TITLE_TAG = re.compile(r"<title>(.*?)</title>", re.S | re.I)
 
 SCHEDULE_COLUMNS = ["작업", "모듈", "요구사항", "예정 시작", "예정 완료", "실제 완료", "상태"]
 SCHEDULE_STATES = {"예정", "진행", "완료", "보류"}
-ISSUE_TYPES = {"결함", "위험", "결정 필요", "사고"}
+ISSUE_TYPES = {"결함", "개선", "위험", "결정 필요", "사고"}   # 결함·개선 = 작은 변경
 ISSUE_STATES = {"열림", "진행", "닫힘"}
 # 승인은 문서의 "상태" 글자가 아니라 승인 기록(docs/hold/approvals.toml)으로만 판정한다 (R2)
 # 변경 하나가 지나는 길: 사람이 멈춰서 보는 관문은 셋 (2장)
@@ -66,8 +66,17 @@ RULES = [
 WEB_RULES = [("W1", "웹 지원 기준·정책·가이드 버전은 사람이 고정한다"),
              ("W2", "프런트엔드 코드는 고정된 가이드 검사를 통과한다")]
 WEB_RULE_MAP = {"R14": "W1", "R17": "W1", "R15": "W2", "R16": "W2", "R18": "R2"}   # 웹 키트의 옛 번호
-FRICTION_LINE = re.compile(r"^\s*-\s*(\d{4}-\d{2}-\d{2})\s*·\s*([^·]+?)\s*·\s*(.+)$")
-RULE_REF = re.compile(r"\b(R[1-8]|W[12]|H(?:10|[1-9]))\b")
+FRICTION_LINE = re.compile(r"^\s*[-*+]\s*(\d{4}[-./]\d{1,2}[-./]\d{1,2})\s*[·ㆍ|\-–—:]\s*(.+)$")
+RULE_REF = re.compile(r"(?<![\w-])(R\d{1,2}|W[12]|H(?:10|[1-9]))(?![\w-])")
+# v0.2 초안 번호로 적은 마찰도 새 번호로 센다 (5장 대응표)
+OLD_RULE_MAP = {"R01": "R1", "R07": "R1", "R10": "R2", "R18": "R2", "R22": "R2", "R24": "R2",
+                "R02": "R3", "R03": "R3", "R04": "R3", "R05": "R4", "R06": "R4", "R19": "R4", "R20": "R4", "R23": "R4",
+                "R08": "R5", "R21": "R5", "R09": "R6", "R11": "R6", "R12": "R7", "R13": "R8",
+                "R14": "W1", "R17": "W1", "R15": "W2", "R16": "W2"}
+PRINCIPLES = [f"H{i}" for i in range(1, 11)]
+# 칸마다 근거가 되는 장치가 있는가 (없으면 0 대신 "—")
+HOOK_SOURCES = {"R1", "R2", "R3", "R4", "R5"}
+NOW_SOURCES = {"R2", "R4", "R6"}
 DATE_MIN, DATE_MAX = dt.date(2000, 1, 1), dt.date(2100, 12, 31)
 
 DEFAULT_PATHS = {
@@ -177,12 +186,21 @@ def norm_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip() + "\n"
 
 
+SPEC_PART = "결정 절"                    # spec 에서 승인이 덮는 절: 사람의 결정이 담긴 세 절
+SPEC_DECISION_SECTIONS = ("문제와 원하는 결과", "요구사항", "계약 질문")
+
+
 def approval_hash(path: Path, part: str | None) -> str | None:
-    """승인 대상의 내용 해시. part 가 있으면 그 '## 절' 본문, 없으면 파일 전체. 대상이 없으면 None."""
+    """승인 대상의 내용 해시. part 가 있으면 그 '## 절' 본문(SPEC_PART 면 결정 절 셋), 없으면 파일 전체."""
     text = read(path)
     if not text:
         return None
-    if part:
+    if part == SPEC_PART:
+        bodies = [f"## {name}\n{section(text, name) or ''}" for name in SPEC_DECISION_SECTIONS]
+        if section(text, "요구사항") is None:
+            return None
+        text = "\n".join(bodies)
+    elif part:
         body = section(text, part)
         if body is None:
             return None
@@ -217,26 +235,41 @@ def mockup_meta(text: str) -> dict[str, str] | None:
     return meta
 
 
+def mockup_files(root: Path, paths: dict) -> list[Path]:
+    mdir = root / paths["mockups"]
+    if not mdir.exists():
+        return []
+    return sorted(f for f in mdir.rglob("*.html")
+                  if not any(part.startswith(("_", ".")) for part in f.relative_to(mdir).parts))
+
+
 def change_components(root: Path, paths: dict, cid: str) -> list[tuple[str, str]]:
-    """변경 승인 한 번에 묶이는 것: spec 의 요구사항 절, 그 변경의 목업(표식 변경=<cid> 또는 spec 링크),
-    spec 이 링크한 ADR, 계약 초안. [(경로, 절)] — 절이 "" 면 파일 전체."""
+    """변경 승인 한 번에 묶이는 것: spec 의 결정 절(문제와 원하는 결과·요구사항·계약 질문), 그 변경의 목업
+    (표식 변경=<cid> 또는 spec 링크), spec 이 링크한 ADR, 계약 초안, 골든 테스트 초안. [(경로, 절)] — 절이 "" 면 파일 전체."""
     rel = f"{paths['changes']}/{cid}"
     spec = read(root / rel / "spec.md")
-    comps = {(f"{rel}/spec.md", "요구사항")}
+    comps = {(f"{rel}/spec.md", SPEC_PART)}
     mock_dir, adr_dir = paths["mockups"].rstrip("/"), paths["adr"].rstrip("/")
-    for m in re.finditer(re.escape(mock_dir) + r"/[\w.\-]+\.html", spec):
-        comps.add((m.group(0), ""))
-    for m in re.finditer(re.escape(adr_dir) + r"/[\w.\-]+\.md", spec):
-        comps.add((m.group(0), ""))
-    mdir = root / mock_dir
-    if mdir.exists():
-        for f in mdir.glob("*.html"):
-            meta = mockup_meta(read(f)) or {}
-            if meta.get("변경") == cid and not f.name.startswith("_"):
-                comps.add((f.relative_to(root).as_posix(), ""))
-    if (root / rel / "contract_draft.py").exists():
-        comps.add((f"{rel}/contract_draft.py", ""))
+    for m in re.finditer(re.escape(mock_dir) + r"/[\w./\-]+?\.html", spec):
+        if (root / m.group(0)).exists():
+            comps.add((m.group(0), ""))
+    for m in re.finditer(re.escape(adr_dir) + r"/[\w./\-]+?\.md", spec):
+        if (root / m.group(0)).exists():
+            comps.add((m.group(0), ""))
+    for f in mockup_files(root, paths):
+        meta = mockup_meta(read(f)) or {}
+        if meta.get("변경") == cid:
+            comps.add((f.relative_to(root).as_posix(), ""))
+    for name in ["contract_draft.py"] + sorted(x.name for x in (root / rel).glob("golden_*.py")):
+        if (root / rel / name).exists():
+            comps.add((f"{rel}/{name}", ""))
     return sorted(comps)
+
+
+def is_handoff_draft(key: str) -> bool:
+    """승인 뒤 사람이 옮겨 확정하는 초안 (계약 초안 → app/contracts, 골든 초안 → tests/golden). 사라져도 승인은 유지."""
+    name = key.split("#", 1)[0].rsplit("/", 1)[-1]
+    return name == "contract_draft.py" or (name.startswith("golden_") and name.endswith(".py"))
 
 
 def component_hashes(root: Path, comps: list[tuple[str, str]]) -> dict[str, str]:
@@ -319,6 +352,9 @@ class Model:
     approvals: int = 0
     checklist: list[dict] = field(default_factory=list)
     friction: list[tuple[str, str, str]] = field(default_factory=list)
+    friction_unread: int = 0
+    log_meta: dict = field(default_factory=dict)
+    principle_friction: dict = field(default_factory=dict)
     inputs: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -432,21 +468,54 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
     m.approvals = len(approvals)
     approved_files: set[str] = set()
 
-    def check_record(key: str, part: str, now: str | None, what: str, parts_now: dict[str, str] | None = None) -> bool:
-        """승인 기록(보호 경로)과 지금 내용 해시가 같은가 (R2). 기록이 있는데 다르면 '승인 뒤 변경' 오류."""
+    def check_record(key: str, part: str, now: str | None, what: str) -> bool:
+        """단일 대상(결정 필요 이슈의 결정 절, 단독 승인한 ADR·파일)의 승인 기록과 지금 해시가 같은가 (R2)."""
         rec = approvals.get((key, part))
         if not rec:
             return False
         if rec.get("sha256") == now:
             return True
-        detail = ""
-        if parts_now is not None:
-            before = dict(x.split("=", 1) for x in rec.get("parts", []) if "=" in x)
-            diff = [k for k in sorted(before.keys() | parts_now.keys()) if before.get(k) != parts_now.get(k)]
-            detail = " 바뀐 것: " + ", ".join(diff) if diff else ""
-        m.errors.append(f"{key}: {what}이(가) 승인 뒤에 바뀌었습니다.{detail} "
-                        "사람이 다시 승인하거나(python scripts/approve.py) 새 변경으로 하세요 (R2)")
+        m.errors.append(f"{key}: {what}이(가) 승인 뒤에 바뀌었습니다. 사람이 다시 승인하세요(python scripts/approve.py) (R2)")
         return False
+
+    # 같은 파일을 여러 변경이 묶었으면, 그 파일은 가장 나중의 승인이 맡는다 (앞선 승인은 넘겨줌)
+    owner: dict[str, tuple[str, str]] = {}
+    for (key, part), rec in approvals.items():
+        if part or not key.startswith(paths["changes"].rstrip("/") + "/"):
+            continue
+        stamp = (str(rec.get("date", "")), key)
+        for x in rec.get("parts", []):
+            f = x.split("=", 1)[0].split("#", 1)[0]
+            if f not in owner or stamp > owner[f]:
+                owner[f] = stamp
+
+    def check_change(key: str, now: dict[str, str]) -> bool:
+        """변경 승인: 묶인 것마다 비교한다. 빠짐·추가·내용 바뀜을 나눠 알린다."""
+        rec = approvals.get((key, ""))
+        if not rec:
+            return False
+        before = dict(x.split("=", 1) for x in rec.get("parts", []) if "=" in x)
+        mine = lambda k: owner.get(k.split("#", 1)[0], ("", key))[1] == key  # noqa: E731
+        problems = []
+        for k, h in sorted(before.items()):
+            if not mine(k):
+                continue                                   # 더 나중의 변경 승인이 넘겨받음
+            if k not in now:
+                if is_handoff_draft(k) and not (root / k.split("#", 1)[0]).exists():
+                    continue                               # 초안을 사람이 옮겨 확정함 (관문 2)
+                problems.append(f"빠짐 {k}")
+            elif now[k] != h:
+                problems.append(f"내용 바뀜 {k}")
+        for k in sorted(now.keys() - before.keys()):
+            f = k.split("#", 1)[0]
+            if f in owner and owner[f][1] != key:
+                continue
+            problems.append(f"추가됨 {k}")
+        if problems:
+            m.errors.append(f"{key}: 변경 승인 뒤에 바뀌었습니다 — {', '.join(problems)}. "
+                            "사람이 다시 승인하거나(python scripts/approve.py " + key + ") 새 변경으로 하세요 (R2)")
+            return False
+        return True
 
     def track(rel: str) -> None:
         h = approval_hash(root / rel, None)
@@ -466,8 +535,7 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
         approved = False
         if spec:
             comps = change_components(root, paths, d.name)
-            hashes = component_hashes(root, comps)
-            approved = check_record(rel, "", combined_hash(hashes), "변경(요구사항·목업·ADR·계약 초안)", hashes)
+            approved = check_change(rel, component_hashes(root, comps))
             if approved:
                 approved_files.update(f for f, part in comps if not part)
         if spec:
@@ -483,6 +551,9 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 seen[rid] = f"{rel}/spec.md"
                 m.reqs[rid] = Requirement(rid, txt, d.name, approved)
         tasks = parse_schedule(plan, d.name, f"{rel}/plan.md", m.errors) if plan else []
+        if spec and not approved and any(t.state in ("진행", "완료") for t in tasks or []):
+            m.errors.append(f"{rel}: 사람이 승인하지 않은 변경인데 일정 표에 진행·완료 작업이 있습니다. "
+                            f"구현 전에 변경 승인(관문 1)을 받으세요: python scripts/approve.py {rel} (R2)")
         seqs = [b for b in MERMAID_BLOCK.findall(section(spec, "그림") or section(spec, "뷰") or "")
                 if b.lstrip().startswith("sequenceDiagram")] if spec else []
         m.changes.append(Change(d.name, first_heading(spec, d.name).split(":", 1)[-1].strip(),
@@ -561,18 +632,18 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                     r.issues.append(iid)
 
     # 목업
-    mdir = root / paths["mockups"]
-    if mdir.exists():
-        for f in sorted(mdir.glob("*.html")):
-            if f.name.startswith(("_", ".")):
-                continue
+    change_names = {c.cid for c in m.changes}
+    if True:
+        for f in mockup_files(root, paths):
             text = read(f)
             relf = f.relative_to(root).as_posix()
             track(relf)
             meta = mockup_meta(text)
             if meta is None:
                 meta = {}
-                m.warnings.append(f"{relf}: '<!-- hold-mockup: 요구사항=RQ-…; 변경=… -->' 표식이 없습니다")
+                m.errors.append(f"{relf}: 맨 위에 '<!-- hold-mockup: 요구사항=RQ-…; 변경=<변경 폴더 이름> -->' 표식이 없습니다 (R4)")
+            elif meta.get("변경") and meta["변경"] not in change_names:
+                m.errors.append(f"{relf}: 표식의 변경='{meta['변경']}' 에 해당하는 changes/ 폴더가 없습니다 (폴더 이름만 적습니다) (R4)")
             ok = relf in approved_files or check_record(relf, "", approval_hash(f, None), "목업")
             tm = TITLE_TAG.search(text)
             mock = Mockup(relf, html.unescape(tm.group(1).strip()) if tm else f.stem,
@@ -598,6 +669,15 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 how = "미승인"
             m.adrs.append((relf, first_heading(text, f.stem), how))
 
+    # 새 모듈은 작은 변경이 아니다: 코드의 모듈은 모두 모듈 지도(사람 소유)에 있어야 한다
+    mm_text = read(root / paths["module_map"])
+    mods = root / paths["modules"]
+    if mm_text and mods.exists():
+        for d in sorted(x for x in mods.iterdir() if x.is_dir() and not x.name.startswith(("_", "."))):
+            if not re.search(r"(?<![\w-])" + re.escape(d.name) + r"(?![\w-])", mm_text):
+                m.errors.append(f"{d.relative_to(root).as_posix()}: 모듈 지도({paths['module_map']})에 없는 모듈입니다. "
+                                "새 모듈은 작은 변경이 아닙니다 — spec 과 ADR 로 사람의 승인을 받고, 사람이 모듈 지도에 추가합니다 (R4)")
+
     # 끊긴 추적 (경고: 다음 단계에서 채워질 수 있음)
     for r in m.reqs.values():
         if r.approved and not r.tasks and any(c.cid == r.change and c.has["plan"] for c in m.changes):
@@ -608,11 +688,19 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
     return m
 
 
-def build_checklist(m: Model) -> None:
-    """방법론 점검표 (자동): 규칙마다 훅이 작동한 횟수, 지금의 위반·경고, 마찰 기록 수, 관련 수치.
-    사람이 채우는 칸은 없다. 프로젝트가 끝나면 이 표로 규칙마다 유지·수정·삭제를 판정한다 (8장)."""
+def rule_id(raw: str) -> str:
+    raw = OLD_RULE_MAP.get(raw, raw)
+    return {"R%d" % i: "R%d" % i for i in range(1, 9)}.get(raw, raw)
+
+
+def build_checklist(m: Model, check_failures: list[str] | None = None) -> None:
+    """방법론 점검표 (자동): 규칙마다 훅이 작동한 횟수(훅 실행 한 번에 규칙당 1), 지금의 위반·경고, 마찰 기록 수.
+    사람이 채우는 칸은 없다. 근거 장치가 없는 칸은 0 이 아니라 "—" 로 보인다.
+    프로젝트가 끝나면 이 표로 규칙마다 유지·수정·삭제를 판정한다 (8장)."""
     rules = list(RULES) + (list(WEB_RULES) if "web" in m.cfg else [])
-    hooks = {rid: 0 for rid, _ in rules}
+    ids = {rid for rid, _ in rules}
+    hooks = {rid: 0 for rid in ids}
+    m.log_meta = {"entries": 0, "first": "", "last": ""}
     log = m.root / m.paths["hook_log"]
     if log.exists():
         for line in read(log).splitlines():
@@ -620,26 +708,40 @@ def build_checklist(m: Model) -> None:
                 rec = json.loads(line)
             except ValueError:
                 continue
-            for rid in rec.get("rules", []) + ([rec["rule"]] if isinstance(rec.get("rule"), str) else []):
-                rid = WEB_RULE_MAP.get(rid, rid)
+            m.log_meta["entries"] += 1
+            ts = str(rec.get("ts", ""))
+            m.log_meta["first"] = m.log_meta["first"] or ts
+            m.log_meta["last"] = ts or m.log_meta["last"]
+            got = set(rec.get("rules", [])) | ({rec["rule"]} if isinstance(rec.get("rule"), str) else set())
+            for rid in {WEB_RULE_MAP.get(x, rule_id(x)) for x in got}:
                 if rid in hooks:
                     hooks[rid] += 1
-    now = {rid: 0 for rid, _ in rules}
-    for e in m.errors:
-        now["R2" if "승인" in e else "R4"] += 1
+    now = {rid: 0 for rid in ids}
+    failures = check_failures if check_failures is not None else m.errors
+    for e in failures:
+        now["R2" if "(R2)" in e else "R4"] += 1
     gaps = sum(1 for w in m.warnings if "검증 누락" in w)
     now["R6"] += gaps
-    friction = {rid: 0 for rid, _ in rules}
+    friction = {rid: 0 for rid in ids | set(PRINCIPLES)}
+    m.friction_unread = 0
+    m.friction = []                       # 두 번 불려도(collect, build) 같은 결과
     fr = m.root / m.paths["friction"]
     if fr.exists():
-        for line in read(fr).splitlines():
-            mm = FRICTION_LINE.match(line)
-            if not mm or "(예시" in line:
+        body = re.sub(r"<!--.*?-->", "", read(fr), flags=re.S)
+        for line in body.splitlines():
+            if not re.match(r"^\s*[-*+]\s+\S", line):
                 continue
-            m.friction.append((mm.group(1), mm.group(2).strip(), mm.group(3).strip()))
-            for rid in RULE_REF.findall(mm.group(2)):
-                if rid in friction:
-                    friction[rid] += 1
+            if "(예시 — 지우세요)" in line:
+                continue
+            mm = FRICTION_LINE.match(line)
+            if not mm:
+                m.friction_unread += 1
+                continue
+            found = sorted({rule_id(x) for x in RULE_REF.findall(mm.group(2))} & set(friction))
+            text = re.sub(r"^(?:(?:R\d{1,2}|W[12]|H\d{1,2})\s*[,/]?\s*)+[·ㆍ|\-–—:]\s*", "", mm.group(2).strip())
+            m.friction.append((mm.group(1), ", ".join(found) or "-", text))
+            for rid in found:
+                friction[rid] += 1
     decisions = [i for i in m.issues if i.kind == "결정 필요"]
     waits = []
     for i in decisions:
@@ -647,21 +749,28 @@ def build_checklist(m: Model) -> None:
         c = _date(i.closed) if i.state == "닫힘" else m.today
         if o and c:
             waits.append((c - o).days)
-    defects = sum(1 for i in m.issues if i.kind == "결함")
+    small = sum(1 for i in m.issues if i.kind in ("결함", "개선"))
+    pending = sum(1 for c in m.changes if c.has["spec"] and not c.approved)
     notes = {
-        "R2": f"승인 기록 {m.approvals}건 · 결정 필요 {len(decisions)}건"
+        "R2": f"승인 기록 {m.approvals}건 · 승인 대기 변경 {pending}건 · 결정 필요 {len(decisions)}건"
               + (f" (대기 평균 {sum(waits) / len(waits):.1f}일)" if waits else ""),
         "R6": f"검증 누락 {gaps}건",
-        "R7": f"결함 이슈 {defects}건",
-        "R8": f"마찰 기록 {len(m.friction)}줄",
+        "R7": f"작은 변경(결함·개선 이슈) {small}건",
+        "R8": f"마찰 기록 {len(m.friction)}줄" + (f" · 읽지 못한 줄 {m.friction_unread}" if m.friction_unread else ""),
     }
-    m.checklist = [{"rule": rid, "text": text, "hooks": hooks[rid], "now": now[rid],
+    dash = "—"
+    m.checklist = [{"rule": rid, "text": text,
+                    "hooks": hooks[rid] if rid in HOOK_SOURCES else dash,
+                    "now": now[rid] if rid in NOW_SOURCES else dash,
                     "friction": friction[rid], "note": notes.get(rid, "")} for rid, text in rules]
+    m.principle_friction = {h: friction[h] for h in PRINCIPLES}
 
 
 def req_state(r: Requirement) -> tuple[str, str]:
     """(상태, css 클래스)"""
     if not r.approved:
+        if any(t.state in ("진행", "완료") for t in r.tasks):
+            return "미승인 진행", "s-bad"
         return "정의 중", "s-draft"
     if not r.tasks:
         return "확정", "s-ok"
@@ -809,11 +918,15 @@ def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -
 
     # 결정 대기
     pending = [i for i in m.issues if i.kind == "결정 필요" and i.state != "닫힘"]
-    if pending:
+    waiting = [c for c in m.changes if c.has["spec"] and not c.approved]
+    wait_items = "".join(
+        f'<li><b>변경 승인 대기</b> {E(c.cid)} {E(c.title)} <span class="muted">· {src(p["changes"] + "/" + c.cid + "/spec.md", "spec")}'
+        f' · <code>python scripts/approve.py {E(p["changes"])}/{E(c.cid)}</code></span></li>' for c in waiting)
+    if pending or waiting:
         items = "".join(
             f'<li><b>{E(i.iid)}</b> {E(i.title)} <span class="muted">· 담당 {E(i.owner or "-")} · 열림 {E(i.opened or "-")}'
             f' · {src(i.path)}</span>{f"<pre>{E(i.options)}</pre>" if i.options else ""}</li>' for i in pending)
-        decide = f'<section class="decide"><h2>사람의 결정 대기 ({len(pending)})</h2><ul>{items}</ul></section>'
+        decide = f'<section class="decide"><h2>사람의 결정 대기 ({len(pending) + len(waiting)})</h2><ul>{wait_items}{items}</ul></section>'
     else:
         decide = '<section class="decide none"><h2>사람의 결정 대기 없음</h2></section>'
 
@@ -830,6 +943,7 @@ def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -
              f'<div class="card {"warn" if open_issues else ""}"><b>{len(open_issues)}</b>열린 이슈</div></div>')
     bars = bar("전체", pl, ac) + "".join(bar(c.cid, *progress(c.tasks, m.today)) for c in m.changes if c.tasks)
     tracks = "".join(stage_track(c) for c in m.changes) or '<p class="muted">변경 없음</p>'
+    approved_mocks = {mk.path for mk in m.mockups if mk.approved}
     rq_rows = []
     for r in m.reqs.values():
         st, cls = req_state(r)
@@ -838,7 +952,7 @@ def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -
             f'<td>{"승인(기록)" if r.approved else "미승인"}</td>'
             f'<td>{E(", ".join(f"{t.name}({t.state})" for t in r.tasks) or "-")}</td>'
             f'<td>{E(", ".join(Path(x).name for x in r.tests) or "-")}</td>'
-            f'<td>{E(", ".join(Path(x).name for x in r.mockups) or "-")}</td>'
+            f'<td>{E(", ".join(Path(x).name + ("" if x in approved_mocks else " (미승인)") for x in r.mockups) or "-")}</td>'
             f'<td>{E(", ".join(r.issues) or "-")}</td><td><span class="st {cls}">{st}</span></td></tr>')
     rq_table = ('<table><thead><tr><th>ID</th><th>요구사항</th><th>변경</th><th>spec</th><th>계획 작업</th>'
                 '<th>테스트</th><th>목업</th><th>열린 이슈</th><th>상태</th></tr></thead><tbody>'
@@ -851,12 +965,18 @@ def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -
     problems = "".join(f"<li class='err'>{E(e)}</li>" for e in m.errors) + "".join(f"<li>{E(w)}</li>" for w in m.warnings)
     ck_rows = "".join(
         f'<tr><td><b>{E(c["rule"])}</b></td><td>{E(c["text"])}</td><td class="num">{c["hooks"]}</td>'
-        f'<td class="num {"warn" if c["now"] else ""}">{c["now"]}</td><td class="num">{c["friction"]}</td><td>{E(c["note"])}</td></tr>'
+        f'<td class="num {"warn" if isinstance(c["now"], int) and c["now"] else ""}">{c["now"]}</td><td class="num">{c["friction"]}</td><td>{E(c["note"])}</td></tr>'
         for c in m.checklist)
     fr_items = "".join(f"<li>{E(d)} · <b>{E(r)}</b> · {E(t)}</li>" for d, r, t in m.friction[-10:])
+    pf = " · ".join(f"{h} {n}" for h, n in m.principle_friction.items() if n)
+    lm = m.log_meta or {}
+    meta_line = (f'<p class="muted">훅 기록 {lm.get("entries", 0)}건'
+                 + (f' ({E(lm.get("first", ""))} ~ {E(lm.get("last", ""))})' if lm.get("entries") else "")
+                 + f' · 출처 {E(p["hook_log"])} (Git 밖, 이 작업 폴더의 기록만) · "—" 는 근거 장치가 없는 칸'
+                 + (f' · 원칙별 마찰: {E(pf)}' if pf else "") + "</p>")
     checklist = ('<h2>방법론 점검표 <small>자동 — 훅 기록·검사 결과·마찰 기록에서. 프로젝트가 끝나면 이 표로 방법론을 개정합니다 (8장)</small></h2>'
                  '<table><thead><tr><th>규칙</th><th>내용</th><th>훅 작동</th><th>지금 위반·경고</th><th>마찰</th><th>관련 수치</th></tr></thead>'
-                 f'<tbody>{ck_rows}</tbody></table>'
+                 f'<tbody>{ck_rows}</tbody></table>' + meta_line
                  + (f'<h3>최근 마찰 기록 <small>{E(p["friction"])}</small></h3><ul>{fr_items}</ul>' if fr_items else ""))
     tab1 = (cards + "<h2>변경 현황 <small>산출물로 추정 · 사람의 관문 셋</small></h2>" + tracks
             + "<h2>계획 대비 진행</h2>" + bars
@@ -1029,6 +1149,12 @@ show('t1');
 def build(root: Path, out: Path | None = None, today: dt.date | None = None, mermaid_src: str | None = None,
           snapshot: bool = False) -> tuple[Path, Model]:
     m = collect(root, today)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:   # 점검표의 "지금 위반"은 산출물 검사 전체(check_views)로 센다
+        import check_views  # noqa: E402
+        build_checklist(m, [f for f in check_views.run(root).failures])
+    except Exception:  # noqa: BLE001 — check_views 가 없거나 실패하면 추적 검사 결과로
+        pass
     out = out or (root / m.paths["dashboard"])
     src = mermaid_src or m.cfg.get("dashboard", {}).get("mermaid_src") or MERMAID_SRC
     out.parent.mkdir(parents=True, exist_ok=True)

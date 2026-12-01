@@ -180,6 +180,9 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
     else:
         text = spec.read_text(encoding="utf-8")
         secs = sections(text)
+        titles = [line[3:].strip() for line in text.splitlines() if line.startswith("## ")]
+        for t in sorted({t for t in titles if titles.count(t) > 1}):
+            report.fail(rel / "spec.md", f"'## {t}' 절이 둘 이상입니다. 승인이 어느 절을 덮는지 모호해집니다 (R4)")
         if find_section(secs, "문제와 원하는 결과") is None:
             report.fail(rel / "spec.md", "'## 문제와 원하는 결과' 절이 없습니다 (R4)")
         reqs = find_section(secs, "요구사항")
@@ -232,9 +235,10 @@ def check_trace(root: Path, only: list[Path] | None, report: Report) -> None:
         prefixes = []
         for p in only:
             try:
-                prefixes.append((p.relative_to(root).as_posix() if p.is_absolute() else p.as_posix()) + "/")
+                base = p.relative_to(root).as_posix() if p.is_absolute() else p.as_posix()
             except ValueError:
                 continue
+            prefixes += [base + "/", base + ":"]          # 폴더 안 파일의 오류, 변경 승인 오류(키 = 폴더)
         errors = [e for e in errors if any(e.startswith(px) for px in prefixes)]
     for e in errors:
         where, _, msg = e.partition(": ")
