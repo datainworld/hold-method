@@ -93,7 +93,8 @@ DEFAULTS: dict = {
     "legacy_allow": [],
     "frontend_suffixes": [".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte"],
     "template_suffixes": [".jinja", ".jinja2", ".j2", ".njk"],
-    "skip_dirs": ["node_modules", "dist", "build", ".next", ".nuxt", "vendor", ".venv", ".git", ".hold"],
+    "skip_dirs": ["node_modules", "dist", "build", ".next", ".nuxt", "vendor", ".venv", ".git", ".hold",
+                  "mockups", "snapshots"],   # HOLD v0.2 비주얼 도구: 제품 목업·대시보드 보존본은 제품 코드가 아니다
 }
 TYPES = {k: type(v) for k, v in DEFAULTS.items()}
 
@@ -675,7 +676,7 @@ def hold_section(w: dict) -> str:
 - 위 "Reactive Policy Discovery"를 따르지 않는다. 지원 정책을 `CLAUDE.md`·`AGENTS.md`·`.mwgrc`에 쓰거나 쓰자고 제안하지 않는다. 정책이 작업과 맞지 않으면 멈추고, 이유와 선택지를 보고한다.
 
 ### 대체 동작 선택은 계약 질문이다 (R18)
-- 가이드가 대체 전략을 둘 이상 제시하거나, 지원 기준 밖 브라우저에서 기능을 빼야 할 때는 스스로 고르지 않는다. spec.md의 `## 계약 질문 목록`에 `(웹)`으로 시작하는 질문으로 남긴다.
+- 가이드가 대체 전략을 둘 이상 제시하거나, 지원 기준 밖 브라우저에서 기능을 빼야 할 때는 스스로 고르지 않는다. spec.md의 `## 계약 질문`에 `(웹)`으로 시작하는 질문으로 남긴다.
 
 ### 참조 가이드 기록 (R16)
 - Stage 2에서 retrieve한 가이드는 spec.md의 `## 참조 가이드` 절에 `mwg:<id>` 형식으로 적는다. 예: `- mwg:light-dismiss-a-dialog — 바깥 클릭 닫기는 closedby="any"`.

@@ -2,19 +2,22 @@
 # 키트의 훅과 스크립트가 이 파일을 읽습니다.
 
 [hold]
-version = "0.1"
+name = "가상 여행 가이드 (예제)"
+version = "0.2"
 profile = "lite"          # lite | standard | regulated
 
 [paths]
 stakeholders = "docs/architecture/stakeholders.md"
 context_view = "docs/architecture/views/context.md"
 changes = "changes"                         # 변경 단위 폴더: changes/<YYYYMMDD-이름>/
-contracts = "app/contracts"                 # 계약 패키지 (Stage 2.5)
+contracts = "app/contracts"                 # 계약 패키지 (관문 2, 사람 소유)
 generated_views = "docs/architecture/views/generated"
 hook_log = ".hold/logs/hooks.jsonl"         # 측정용 훅 로그 (Git 밖)
+issues = "docs/issues"
+mockups = "docs/mockups"
 
 [protect]
-# H1 사람의 역할: 아래 경로는 사람만 수정합니다.
+# H1 사람의 역할: 아래 경로는 사람만 수정합니다 (결정이 담긴 파일, 승인 기록, 검사 장치).
 # 끝이 "/"면 폴더 전체, 아니면 그 파일 하나입니다.
 paths = [
   "app/contracts/",
@@ -22,7 +25,16 @@ paths = [
   "tests/golden/",
   "tests/evals/",
   "docs/architecture/stakeholders.md",
+  "docs/architecture/module-map.md",   # 모듈 결정 (사람 소유, 새 모듈은 사람이 추가)
+  "docs/hold/approvals.toml",       # 사람의 승인 기록 (R2)
+  "docs/hold/kit.lock.json",        # 이 프로젝트가 고정한 키트 판 (8장)
+  "docs/hold/snapshots/",           # 게이트 보존본
   "hold.toml",
   ".importlinter",
+  ".pre-commit-config.yaml",
   ".claude/",
+  "scripts/check_views.py",         # 검사 장치 자체
+  "scripts/gen_views.py",
+  "scripts/gen_dashboard.py",
+  "scripts/approve.py",
 ]

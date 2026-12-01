@@ -49,7 +49,7 @@ def test_ADV13_설치해도_코어_키트가_설치한_훅과_스크립트는_�
         assert (proj.root / dst).read_bytes() == (REPO / src).read_bytes()
     settings = json.loads((proj.root / ".claude/settings.json").read_text(encoding="utf-8"))
     cmds = [h["command"] for e in settings["hooks"]["PreToolUse"] + settings["hooks"]["PostToolUse"] for h in e["hooks"]]
-    assert "python .claude/hooks/protect_paths.py" in cmds and "python .claude/hooks/post_edit.py" in cmds
+    assert any(c.endswith(".claude/hooks/protect_paths.py\"") for c in cmds) and any(c.endswith(".claude/hooks/post_edit.py\"") for c in cmds)
 
 
 # ── 설치 (ADV-03, ADV-14, ADV-16) ────────────────────────────────────

@@ -38,3 +38,10 @@ def write(root: Path, rel: str, text: str) -> Path:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(text, encoding="utf-8")
     return p
+
+
+def approve(root: Path, rel: str, *args: str) -> subprocess.CompletedProcess:
+    """사람의 승인 (scripts/approve.py). 에이전트 세션 표시(CLAUDECODE)를 지운 환경에서 실행한다."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
+    return subprocess.run([sys.executable, str(root / "scripts/approve.py"), rel, "--by", "SH-D01", "--root", str(root), *args],
+                          capture_output=True, text=True, cwd=root, env=env)

@@ -4,7 +4,7 @@
 
 > AI가 루프를 돌리고, 모든 산출물에는 주인이 있으며, 사람이 소유한 선은 에이전트가 넘지 못한다.
 
-- 판: **v0.1** (2026-11, 실증 전 — 모든 원칙의 근거 등급은 "가설")
+- 판: **v0.2** (2026-12, 설계 검토판 — 실증 전이므로 모든 원칙의 근거 등급은 "가설"). 판과 근거 등급은 따로 오릅니다 ([8장](method/08-revision.md)). 이전 판: `v0.1` 태그
 - 실험 확장: **web-0.1** (2026-11-12) — 웹 프런트엔드, Modern Web Guidance 통합. v0.1 방법론 밖이며 코어를 고치지 않음 ([extensions/](extensions/README.md))
 - 기본 프로필: Lite
 - 기술 맥락: Python 3.11+, LangChain·LangGraph, PostgreSQL, Claude Code (원칙과 프로세스는 도구 중립)
@@ -13,13 +13,16 @@
 
 바이브코딩이 유행하면서 "딸깍만으로 앱 개발"이라는 마케팅 용어가 난무하고 있습니다. 딸깍은 **기술부채, 의도부채, 인지부채**를 남기고, 이 부채들이 쌓여 소프트웨어 위기를 부릅니다. 세 부채의 공통 원인은 소유의 실종입니다. HOLD는 모든 산출물에 주인을 정하고, 사람이 소유한 선을 기계로 지킵니다.
 
+그렇다고 사람이 모든 것을 쥐려 하면 사람이 **병목**이 됩니다. HOLD에서 사람은 **요구사항·아키텍처·산출물 품질** 세 영역의 결정만 쥐고, 나머지는 **비주얼 도구**(공정 현황, 아키텍처, 제품 목업 대시보드)로 이해합니다.
+
 ## 저장소 구성
 
 | 폴더·파일 | 내용 | 라이선스 |
 | --- | --- | --- |
-| `method/` | 방법론 본문 0~8장과 부록 (사람용 원본) | CC BY 4.0 |
+| `method/` | 방법론 본문 0~9장과 부록 (사람용 원본) | CC BY 4.0 |
 | `kit/` | `hold-kit`: 템플릿, 훅, 스크립트, 스킬 (에이전트용) | Apache-2.0 |
 | `examples/` | 가상 예제 (실제 실증 기록은 두지 않음) | Apache-2.0 (코드), CC BY 4.0 (문서) |
+| `extensions/` | 기술 영역별 확장 키트 (웹: [9장](method/09-web.md)), 판별 코어 매니페스트 | Apache-2.0 (코드), CC BY 4.0 (문서) |
 | `method-adr/` | 방법론 자체의 결정 기록 | CC BY 4.0 |
 | `friction/` | 실증 중 마찰 기록 양식과 공개용 요약 | CC BY 4.0 |
 | `tests/` | 키트 자체의 테스트 | Apache-2.0 |
@@ -28,11 +31,14 @@
 
 ## 읽는 순서
 
-1. [`method/00-charter.md`](method/00-charter.md) — 헌장: 목적, 문제 인식, 범위
-2. [`method/01-principles.md`](method/01-principles.md) — 원칙 H1~H10
-3. [`method/02-process.md`](method/02-process.md) — 8단계 프로세스와 게이트
-4. [`method/06-profiles.md`](method/06-profiles.md) — 내 프로젝트에 맞는 프로필 고르기
-5. [`method/05-kit.md`](method/05-kit.md) — 키트 설치와 통제 대응표
+0. **[`method/HOLD.md`](method/HOLD.md) — 한 장 요약. 여기부터 읽으세요.**
+1. [`method/00-charter.md`](method/00-charter.md) — 헌장: 목적, 문제 인식(세 부채, 두 가지 실패), 범위
+2. [`method/01-principles.md`](method/01-principles.md) — 원칙 H1~H10 (H1 사람의 역할 세 영역)
+3. [`method/02-process.md`](method/02-process.md) — 착수, 작은 변경, 관문 셋
+4. [`method/03-stakeholders-views.md`](method/03-stakeholders-views.md) 3.6절 — 비주얼 도구 세 종
+5. [`method/06-profiles.md`](method/06-profiles.md) — 내 프로젝트에 맞는 프로필 고르기
+6. [`method/05-kit.md`](method/05-kit.md) — 키트 설치와 통제 대응표
+7. (웹 UI가 있으면) [`method/09-web.md`](method/09-web.md) — 웹 프런트엔드 바인딩
 
 ## 빠른 시작 (Lite)
 
@@ -42,15 +48,22 @@ python kit/scripts/hold_init.py --target ../my-project --profile lite
 
 # 2. 설치된 것 확인
 cd ../my-project
-python scripts/check_views.py          # 정의서·intent·spec의 필수 절과 뷰 검사
+python scripts/check_views.py          # 정의서·spec·plan의 필수 절과 뷰 검사
 python scripts/gen_views.py --check    # 계약에서 생성한 사실 뷰가 최신인지 검사
+python scripts/gen_dashboard.py        # 비주얼 도구 → .hold/dashboard/index.html 을 브라우저로 연다
+python scripts/approve.py changes/<폴더>   # 변경 승인 (관문 1, 사람이 실행. 승인자는 git user.name)
 ```
 
-설치 후 할 일은 `docs/architecture/stakeholders.md`(이해관계자 정의서)와 `docs/architecture/views/context.md`(시스템 컨텍스트 뷰)를 채우는 것입니다. 이것이 Stage 0입니다.
+설치 후 할 일은 `docs/architecture/stakeholders.md`(이해관계자 정의서)와 `docs/architecture/views/context.md`(시스템 컨텍스트 뷰)를 채우는 것입니다. 이것이 착수입니다. 그다음은 [HOLD 한 장](method/HOLD.md)의 "관문 셋"을 따릅니다.
 
 ## 개정 방식
 
-v0.1은 동결 후 실증 기간 동안 바꾸지 않습니다. 실증 중의 불편은 `friction/`에 기록하고, 실증이 끝나면 회고를 거쳐 다음 판을 냅니다. 작업을 막는 결함만 v0.1.x 패치로 고칩니다. 자세한 규칙은 [`method/08-revision.md`](method/08-revision.md)에 있습니다.
+- **판(`v0.N`)은 설계 검토로 냅니다**: 방법론 ADR, 적대적 리뷰, 키트 테스트, 사람의 승인. 판마다 태그를 남깁니다.
+- **근거 등급은 실증으로만 오릅니다.** 판이 올랐다고 효과가 검증된 것이 아닙니다.
+- **동결은 프로젝트 단위입니다.** 실증 프로젝트는 `hold.toml`의 `version`과 키트 잠금(`docs/hold/kit.lock.json`)으로 판을 고정하고, 실증 중의 불편은 마찰 기록에 남깁니다.
+- 작업을 막는 결함만 `v0.N.x` 패치로 고칩니다.
+
+자세한 규칙은 [`method/08-revision.md`](method/08-revision.md)에 있습니다.
 
 ## 라이선스
 
