@@ -9,6 +9,7 @@
 - **결함:** 훅 명령이 `python`으로 고정돼, `python3`만 있는 macOS·Linux에서는 보호 훅이 돌지 않았습니다. 이제 설치하는 컴퓨터에서 찾을 수 있는 이름을 씁니다(훅, pre-commit, 웹 확장 훅).
 - **프롬프트 한 줄 설치:** [INSTALL.md](INSTALL.md) — 코딩 에이전트가 최신 판 태그를 받아 설치하고, 보호 훅을 시험하고, 사람과 함께 착수 문서 초안을 써서 확인받습니다. 판 올리기는 사람이 실행합니다.
 - **설치 스크립트:** 기존 `.claude/settings.json`에 HOLD 훅을 자동으로 합침, 기존 `CLAUDE.md`는 그대로 두고 `@CLAUDE.hold.md` 한 줄만 더함, 다른 코딩 에이전트를 위한 `AGENTS.md`, 설치 끝의 보호 훅 시험, 착수 안내 출력.
+- **결함:** 출력이 파이프로 갈 때(코딩 에이전트, CI) Windows에서 한국어 출력이 `UnicodeEncodeError`로 죽었습니다. 키트 스크립트와 훅은 파이프에 UTF-8로 쓰고, 훅은 Claude Code가 보내는 JSON을 UTF-8로 읽습니다(Windows의 한국어 경로).
 - **CI:** 이 저장소에 GitHub Actions — Windows·macOS·Linux 빈 폴더 설치 시험과 전체 테스트.
 - 키트 판 표기(`hold.toml [hold].version`)는 `0.2` 그대로입니다. v0.2 프로젝트는 `--upgrade`로 받습니다.
 
