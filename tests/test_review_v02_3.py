@@ -169,7 +169,7 @@ def test_ADV3_02_치운_변경은_공유_파일을_넘겨받지_못한다(projec
     replace(project, "docs/adr/0001-search.md", "둔다", "두지 않고 외부 API 를 쓴다")
     assert any(e.startswith("changes/20261101-s:") and "docs/adr/0001-search.md" in e for e in r2(project))
     out = listing(project)
-    assert "대상 없음" in out and "바뀜" in out
+    assert ("대상 없음" if how == "archive" else "사라짐") in out and "바뀜" in out
 
 
 # ── ADV3-03: 결정 이슈 재개 ────────────────────────────────────────────
@@ -392,3 +392,131 @@ def test_ADV3_승인_기록에_시각이_남는다(project):
     assert approve(project, "changes/20261101-s").returncode == 0
     assert "\ntime = " in (project / "docs/hold/approvals.toml").read_text(encoding="utf-8")
     assert json  # noqa: B018
+
+
+# ── 검증 리뷰 (method-adr/v0.2-adversarial-review-4.md) ────────────────
+
+@pytest.mark.parametrize("how", ["rename", "delete"])
+def test_ADV4_01_승인한_결정_이슈가_사라지면_오류(project, how):
+    base(project)
+    write(project, "docs/issues/ISS-001-db.md", ISSUE)
+    assert approve(project, "docs/issues/ISS-001-db.md").returncode == 0
+    src = project / "docs/issues/ISS-001-db.md"
+    if how == "rename":
+        text = src.read_text(encoding="utf-8").replace("Postgres 로 한다. 비용 상한 월 5만원.", "SQLite 로 한다.")
+        src.unlink()
+        write(project, "docs/issues/ISS-001-database.md", text.replace("- 상태: 닫힘", "- 상태: 진행"))
+    else:
+        src.unlink()
+    assert any("ISS-001-db.md" in e and "사라졌습니다" in e for e in r2(project))
+    assert "사라짐" in listing(project)
+
+
+def test_ADV4_01_승인한_변경_폴더를_지우면_오류_보관은_허용(project):
+    base(project)
+    assert approve(project, "changes/20261101-s").returncode == 0
+    (project / "changes/_archive").mkdir()
+    shutil.move(str(project / "changes/20261101-s"), str(project / "changes/_archive/20261101-s"))
+    assert r2(project) == [] and "대상 없음" in listing(project)
+    shutil.rmtree(project / "changes/_archive/20261101-s")
+    assert any("변경 폴더가 사라졌습니다" in e for e in r2(project))
+
+
+def test_ADV4_02_관문_1_뒤에_계약_질문을_더하면_확정하지_않는다(project):
+    base(project)
+    write(project, "changes/20261101-s/contract_draft.py", DRAFT)
+    assert approve(project, "changes/20261101-s").returncode == 0
+    replace(project, "changes/20261101-s/spec.md", "- 결과는 최대 몇 건인가?",
+            "- 결과는 최대 몇 건인가? → 무제한\n- 인증 없이 호출해도 되는가? → 예")
+    res = approve(project, "changes/20261101-s", "--contract", "app/contracts/search.py")
+    assert res.returncode == 1 and "계약 질문 (질문)" in res.stderr
+
+
+def test_ADV4_02_확정할_계약_질문과_답을_보여준다(project):
+    base(project)
+    write(project, "changes/20261101-s/contract_draft.py", DRAFT)
+    assert approve(project, "changes/20261101-s").returncode == 0
+    replace(project, "changes/20261101-s/spec.md", "최대 몇 건인가?", "최대 몇 건인가? → 10건")
+    res = approve(project, "changes/20261101-s", "--contract", "app/contracts/search.py")
+    assert res.returncode == 0 and "최대 몇 건인가? → 10건" in res.stdout
+    again = approve(project, "changes/20261101-s", "--contract", "app/contracts/search.py")
+    assert again.returncode == 1 and "이미 확정되었습니다" in again.stderr
+
+
+def test_ADV4_03_계약_초안이_남았는데_작업을_완료하면_오류(project):
+    base(project)
+    write(project, "changes/20261101-s/contract_draft.py", DRAFT)
+    write(project, "changes/20261101-s/plan.md", "# Plan\n\n## 모듈별 작업 범위\n- search\n\n## 일정\n"
+          "| 작업 | 모듈 | 요구사항 | 예정 시작 | 예정 완료 | 실제 완료 | 상태 |\n|---|---|---|---|---|---|---|\n"
+          "| 검색 | search | RQ-001 | 2026-11-01 | 2026-11-02 | 2026-11-02 | 완료 |\n")
+    assert approve(project, "changes/20261101-s").returncode == 0
+    assert any("계약 초안" in e and "관문 2" in e for e in r2(project))
+    sys.path.insert(0, str(project / "scripts"))
+    try:
+        import gen_dashboard  # noqa: E402
+        assert gen_dashboard.change_stage(gen_dashboard.collect(project).changes[0]) == 2
+    finally:
+        sys.path.pop(0)
+        sys.modules.pop("gen_dashboard", None)
+
+
+@pytest.mark.parametrize("title", ["추가 요구사항", "요구사항:보충", "열린 질문"])
+def test_ADV4_04_요구사항_절_밖의_RQ_정의는_실패(project, title):
+    base(project)
+    with (project / "changes/20261101-s/spec.md").open("a", encoding="utf-8") as fh:
+        fh.write(f"\n## {title}\n- RQ-002: 로그인 없이 결제까지 한다.\n")
+    res = run_script(project, "check_views.py")
+    assert res.returncode == 1 and "요구사항 정의 줄" in res.stdout
+
+
+def test_ADV4_05_넘겨준_공유_파일은_계약_확정을_막지_않는다(project):
+    write(project, "docs/adr/0001-search.md", ADR)
+    base(project, links="[ADR](../../docs/adr/0001-search.md)")
+    write(project, "changes/20261101-s/contract_draft.py", DRAFT)
+    assert approve(project, "changes/20261101-s").returncode == 0
+    base(project, cid="20261110-b", rq="RQ-002", links="[ADR](../../docs/adr/0001-search.md)")
+    replace(project, "docs/adr/0001-search.md", "둔다", "둔다. 정렬 포함")
+    assert approve(project, "changes/20261110-b").returncode == 0
+    replace(project, "changes/20261101-s/spec.md", "최대 몇 건인가?", "최대 몇 건인가? → 10건")
+    res = approve(project, "changes/20261101-s", "--contract", "app/contracts/search.py")
+    assert res.returncode == 0, res.stderr
+
+
+def test_ADV4_06_넘겨받기는_날짜_인자가_아니라_승인_시각(project):
+    write(project, "docs/mockups/m.html", MOCK)
+    base(project, links="(docs/mockups/m.html)")
+    base(project, cid="20261110-b", rq="RQ-002", links="(docs/mockups/m.html)")
+    assert approve(project, "changes/20261110-b", "--date", "2026-12-31").returncode == 0
+    replace(project, "docs/mockups/m.html", "<p>A</p>", "<p>A2</p>")
+    assert approve(project, "changes/20261101-s", "--date", "2026-11-01").returncode == 0
+    assert r2(project) == []
+
+
+def test_ADV4_07_깨진_승인에는_요구사항_오류를_겹치지_않고_미승인_테스트는_경고(project):
+    write(project, "docs/adr/0001-search.md", ADR)
+    base(project, links="[ADR](../../docs/adr/0001-search.md)")
+    write(project, "changes/20261101-s/plan.md", "# Plan\n\n## 모듈별 작업 범위\n- search\n\n## 일정\n"
+          "| 작업 | 모듈 | 요구사항 | 예정 시작 | 예정 완료 | 실제 완료 | 상태 |\n|---|---|---|---|---|---|---|\n"
+          "| 검색 | search | RQ-001 | 2026-11-01 | 2026-11-02 | 2026-11-02 | 완료 |\n")
+    assert approve(project, "changes/20261101-s").returncode == 0
+    replace(project, "docs/adr/0001-search.md", "둔다", "둔다. 정렬 포함")
+    errs = r2(project)
+    assert len(errs) == 1 and errs[0].startswith("changes/20261101-s:")
+    base(project, cid="20261120-c", rq="RQ-003")
+    write(project, "tests/test_c.py", '"""RQ-003"""\ndef test_c():\n    assert True\n')
+    assert any(w.startswith("RQ-003") and "테스트" in w for w in collect(project).warnings)
+
+
+def test_ADV4_08_보관_폴더의_파일은_변경으로_검사하지_않는다(project):
+    write(project, "changes/_archive/20261001-old/notes.md", "# 메모\n")
+    res = post_edit(project, {"tool_name": "Edit",
+                              "tool_input": {"file_path": str(project / "changes/_archive/20261001-old/notes.md")}})
+    assert res.returncode == 0, res.stderr
+
+
+def test_ADV4_10_표준_모듈_이름의_파일로_키트를_가릴_수_없다(project):
+    base(project)
+    write(project, "scripts/difflib.py", 'raise SystemExit("SHADOWED")\n')
+    write(project, "scripts/hashlib.py", 'raise SystemExit("SHADOWED")\n')
+    assert approve(project, "changes/20261101-s").returncode == 0
+    assert run_script(project, "check_views.py").returncode == 0

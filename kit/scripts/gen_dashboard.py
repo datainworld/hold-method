@@ -20,6 +20,12 @@
 """
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and sys.path and sys.path[0] and \
+        sys.path[0].replace("\\", "/").rstrip("/") == __file__.replace("\\", "/").rsplit("/", 1)[0]:
+    del sys.path[0]          # scripts/ 의 파일이 표준 모듈을 가리지 않게. 키트 스크립트끼리는 경로로 불러온다
+
 import argparse
 import ast
 import datetime as dt
@@ -193,12 +199,25 @@ HANDOFF = "handoff:"                     # 승인 기록의 넘겨줌 줄: hando
 MD_LINK = re.compile(r"\]\(\s*(<[^>]+>|[^)\s]+)")
 
 
+CONTRACT_ASKED = "계약 질문 (질문)"      # 계약 질문 절에서 답(→ 뒤)을 뺀 질문만. 관문 2 에서 질문이 바뀌면 안 된다
+
+
+def question_lines(body: str) -> str:
+    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    return "\n".join(re.split(r"\s*(?:→|->)", line, maxsplit=1)[0].rstrip() for line in body.splitlines() if line.strip())
+
+
 def approval_hash(path: Path, part: str | None) -> str | None:
     """승인 대상의 내용 해시. part 가 있으면 그 '## 절' 본문, 없으면 파일 전체."""
     text = read(path)
     if not text:
         return None
-    if part:
+    if part == CONTRACT_ASKED:
+        body = section(text, CONTRACT_QUESTIONS)
+        if body is None:
+            return None
+        text = question_lines(body)
+    elif part:
         body = section(text, part)
         if body is None:
             return None
@@ -269,7 +288,7 @@ def change_components(root: Path, paths: dict, cid: str) -> list[tuple[str, str]
     (표식 변경=<cid> 또는 spec 링크), spec 이 링크한 ADR, 계약 초안, 골든 테스트 초안. [(경로, 절)] — 절이 "" 면 파일 전체."""
     rel = f"{paths['changes']}/{cid}"
     spec = read(root / rel / "spec.md")
-    comps = {(f"{rel}/spec.md", name) for name in SPEC_DECISION_SECTIONS}
+    comps = {(f"{rel}/spec.md", name) for name in SPEC_DECISION_SECTIONS} | {(f"{rel}/spec.md", CONTRACT_ASKED)}
     for t in spec_targets(root, paths, cid, spec):
         if (root / t).is_file():
             comps.add((t, ""))
@@ -388,7 +407,8 @@ class Model:
     mockups: list[Mockup] = field(default_factory=list)
     adrs: list[tuple[str, str, str]] = field(default_factory=list)
     approvals: int = 0
-    approval_status: dict = field(default_factory=dict)   # (file, part) → 일치 / 바뀜 / 대상 없음
+    approval_status: dict = field(default_factory=dict)   # (file, part) → 일치 / 바뀜 / 대상 없음 / 사라짐 / 검사 안 됨
+    owners: dict = field(default_factory=dict)            # 공유 파일 → 그 파일을 맡은 변경 승인
     checklist: list[dict] = field(default_factory=list)
     friction: list[tuple[str, str, str]] = field(default_factory=list)
     friction_unread: int = 0
@@ -521,7 +541,8 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
             continue
         f = root / key
         if not f.is_file():
-            m.approval_status[(key, part)] = "대상 없음"
+            m.approval_status[(key, part)] = "사라짐"
+            m.errors.append(f"{key}: 사람이 승인한 파일이 사라졌습니다. 되돌리세요 — 이슈는 닫고, ADR 은 새 ADR 로 대체합니다 (R2)")
             continue
         if rec.get("sha256") == approval_hash(f, part or None):
             m.approval_status[(key, part)] = "일치"
@@ -541,14 +562,22 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
     for (key, part), rec in approvals.items():
         if part or not live_change(key):
             continue
-        stamp = (str(rec.get("date", "")), str(rec.get("time", "")), key)
+        stamp = (str(rec.get("time") or str(rec.get("date", "")) + "T00:00:00"), "", key)   # 승인 시각 순 (옛 기록은 날짜)
         for k in record_parts(rec)[0]:
             f = k.split("#", 1)[0]
             if f not in owner or stamp > owner[f]:
                 owner[f] = stamp
+    m.owners = {f: st[2] for f, st in owner.items()}
     for (key, part), rec in approvals.items():
         if not part and is_change_key(key) and not live_change(key):
-            m.approval_status[(key, part)] = "대상 없음"
+            name = key.rsplit("/", 1)[-1]
+            archived = any(p.is_dir() and (p / name).is_dir() for p in (root / changes_dir).glob("_*")) \
+                if (root / changes_dir).exists() else False
+            if archived or (root / key).is_dir():
+                m.approval_status[(key, part)] = "대상 없음" if archived else "검사 안 됨"
+            else:
+                m.approval_status[(key, part)] = "사라짐"
+                m.errors.append(f"{key}: 사람이 승인한 변경 폴더가 사라졌습니다. 끝난 변경은 {changes_dir}/_archive/ 로 옮겨 보관합니다 (R2)")
 
     def check_change(key: str, now: dict[str, str]) -> bool:
         """변경 승인: 묶인 것마다 비교한다. 빠짐·추가·내용 바뀜을 나눠 알린다."""
@@ -638,9 +667,10 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 if r:
                     r.tasks.append(t)
     # 승인 없이 진행: 어느 plan 에 적혔든, 승인되지 않은 요구사항의 작업이 진행·완료면 오류 (R2)
+    # (승인 기록은 있는데 승인 뒤에 바뀐 경우는 변경 단위 R2 오류가 이미 있으므로 여기서 겹치지 않는다)
     for r in m.reqs.values():
         busy = [t for t in r.tasks if t.state in ("진행", "완료")]
-        if not r.approved and busy:
+        if not r.approved and busy and (f"{paths['changes']}/{r.change}", "") not in approvals:
             where = ", ".join(sorted({f"{paths['changes']}/{t.change}/plan.md" for t in busy}))
             m.errors.append(f"{r.rid} ({paths['changes']}/{r.change}): 사람이 승인하지 않은 요구사항인데 진행·완료 작업이 있습니다 "
                             f"({where}). 구현 전에 변경 승인(관문 1)을 받으세요: python scripts/approve.py {paths['changes']}/{r.change} (R2)")
@@ -752,8 +782,17 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 m.errors.append(f"{d.relative_to(root).as_posix()}: 모듈 지도({paths['module_map']})에 없는 모듈입니다. "
                                 "새 모듈은 작은 변경이 아닙니다 — spec 과 ADR 로 사람의 승인을 받고, 사람이 모듈 지도에 추가합니다 (R4)")
 
+    # 관문 2 를 건너뜀: 승인된 변경에 계약 초안이 남아 있는데 작업이 완료됨 (R2)
+    for c in m.changes:
+        if c.approved and c.has["contract_draft"] and any(t.state == "완료" for t in c.tasks):
+            m.errors.append(f"{paths['changes']}/{c.cid}: 계약 초안(contract_draft.py)이 아직 확정되지 않았는데 완료한 작업이 있습니다. "
+                            f"관문 2 를 먼저: 사람이 계약 질문에 답하고 python scripts/approve.py {paths['changes']}/{c.cid} "
+                            f"--contract {paths['contracts']}/<파일>.py (R2)")
+
     # 끊긴 추적 (경고: 다음 단계에서 채워질 수 있음)
     for r in m.reqs.values():
+        if not r.approved and r.tests and (f"{paths['changes']}/{r.change}", "") not in approvals:
+            m.warnings.append(f"{r.rid}: 사람이 승인하지 않은 요구사항에 테스트가 연결되어 있습니다 ({', '.join(r.tests)})")
         if r.approved and not r.tasks and any(c.cid == r.change and c.has["plan"] for c in m.changes):
             m.warnings.append(f"{r.rid}: plan.md 일정 표에 이 요구사항을 맡은 작업이 없습니다")
         if r.tasks and all(t.state == "완료" for t in r.tasks) and not r.tests:
@@ -862,10 +901,10 @@ def change_stage(c: Change) -> int:
     """산출물로 추정한 지금 걸린 곳 (STAGES 인덱스)."""
     if not c.approved:
         return 1                       # 사람의 승인(관문 1)을 기다림
-    if c.tasks and all(t.state == "완료" for t in c.tasks):
-        return 4                       # PR (관문 3)
     if c.has["contract_draft"]:
         return 2                       # 계약 확정(관문 2): 초안이 아직 옮겨지지 않음
+    if c.tasks and all(t.state == "완료" for t in c.tasks):
+        return 4                       # PR (관문 3)
     return 3                           # 구현
 
 

@@ -19,6 +19,12 @@
 """
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and sys.path and sys.path[0] and \
+        sys.path[0].replace("\\", "/").rstrip("/") == __file__.replace("\\", "/").rsplit("/", 1)[0]:
+    del sys.path[0]          # scripts/ 의 파일이 표준 모듈을 가리지 않게. 키트 스크립트끼리는 경로로 불러온다
+
 import argparse
 import hashlib
 import json
@@ -188,6 +194,15 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
             same = [t for t in titles if t == name or t.startswith(name + " ") or t.startswith(name + "(")]
             if len(same) > 1 and len(set(same)) > 1:
                 report.fail(rel / "spec.md", f"'## {name}' 로 시작하는 절이 둘 이상입니다({', '.join(same)}). 한 절에 모으세요 (R4)")
+        req_body = find_section(secs, "요구사항")
+        preamble = text.split("\n## ", 1)[0] if not text.startswith("## ") else ""
+        if any(RQ_LINE.match(line) for line in preamble.splitlines()):
+            report.fail(rel / "spec.md", "첫 절 앞에 요구사항 정의 줄(- RQ-…:)이 있습니다. 요구사항은 '## 요구사항' 절에만 적습니다 (R4)")
+        for title, body in secs.items():   # 요구사항 정의 줄은 '## 요구사항' 절에만 (다른 절의 RQ 정의는 승인을 빠져나간다)
+            if body is req_body:
+                continue
+            if any(RQ_LINE.match(line) for line in body.splitlines()):
+                report.fail(rel / "spec.md", f"'## {title}' 절에 요구사항 정의 줄(- RQ-…:)이 있습니다. 요구사항은 '## 요구사항' 절에만 적습니다 (R4)")
         if find_section(secs, "문제와 원하는 결과") is None:
             report.fail(rel / "spec.md", "'## 문제와 원하는 결과' 절이 없습니다 (R4)")
         reqs = find_section(secs, "요구사항")

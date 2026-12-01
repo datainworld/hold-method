@@ -12,6 +12,12 @@ v0.1(Lite)에서는 계약 클래스 뷰 하나를 만듭니다.
 """
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and sys.path and sys.path[0] and \
+        sys.path[0].replace("\\", "/").rstrip("/") == __file__.replace("\\", "/").rsplit("/", 1)[0]:
+    del sys.path[0]          # scripts/ 의 파일이 표준 모듈을 가리지 않게. 키트 스크립트끼리는 경로로 불러온다
+
 import argparse
 import enum
 import importlib

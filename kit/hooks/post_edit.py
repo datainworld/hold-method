@@ -124,7 +124,8 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
             Path(paths.get("context_view", "docs/architecture/views/context.md"))}
     failures: list[str] = []
 
-    in_change = rel.parts[: len(changes.parts)] == changes.parts and len(rel.parts) > len(changes.parts) + 1
+    in_change = (rel.parts[: len(changes.parts)] == changes.parts and len(rel.parts) > len(changes.parts) + 1
+                 and not rel.parts[len(changes.parts)].startswith(("_", ".")))   # _template·_archive 는 변경이 아니다
     if in_change or rel in docs:
         try:
             check_views = load_kit(root, "check_views")

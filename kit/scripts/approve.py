@@ -22,6 +22,12 @@
 """
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and sys.path and sys.path[0] and \
+        sys.path[0].replace("\\", "/").rstrip("/") == __file__.replace("\\", "/").rsplit("/", 1)[0]:
+    del sys.path[0]          # scripts/ 의 파일이 표준 모듈(difflib 등)을 가리지 않게. 키트 스크립트는 경로로 불러온다
+
 import argparse
 import datetime as dt
 import difflib
@@ -30,7 +36,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -171,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.list:
         m = g.collect(root)
         for (key, part), rec in sorted(current.items()):
-            state = m.approval_status.get((key, part), "넘겨줌")
+            state = m.approval_status.get((key, part), "검사 안 됨")
             print(f"{state:8} {key}{' [' + part + ']' if part else ''} · {rec.get('by', '')} · {rec.get('date', '')}")
         return 0
 
@@ -288,7 +293,9 @@ def contract(root: Path, paths: dict, rel: str, target: str, current: dict, stor
         print(f"{rel} 은(는) 아직 변경 승인(관문 1) 전입니다. 먼저 python scripts/approve.py {rel}", file=sys.stderr)
         return 1
     if not draft.exists():
-        print(f"{rel}/contract_draft.py 가 없습니다.", file=sys.stderr)
+        done = g.record_parts(rec)[1].get(f"{rel}/contract_draft.py")
+        print(f"이미 확정되었습니다: {rel}/contract_draft.py → {done}" if done else f"{rel}/contract_draft.py 가 없습니다.",
+              file=sys.stderr)
         return 1
     contracts_dir = (root / paths["contracts"]).resolve()
     dest = (root / target).resolve()
@@ -303,6 +310,7 @@ def contract(root: Path, paths: dict, rel: str, target: str, current: dict, stor
         return 1
     before, handed = g.record_parts(rec)
     now = g.component_hashes(root, g.change_components(root, paths, Path(rel).name))
+    owners = g.collect(root).owners         # 더 나중의 변경 승인이 맡은 공유 파일은 이 변경이 대조하지 않는다
     draft_key = f"{rel}/contract_draft.py"
     cq_key = f"{rel}/spec.md#{g.CONTRACT_QUESTIONS}"
     if before.get(draft_key) != now.get(draft_key):
@@ -310,11 +318,26 @@ def contract(root: Path, paths: dict, rel: str, target: str, current: dict, stor
               f"바뀐 초안을 보고 다시 승인하세요: python scripts/approve.py {rel}", file=sys.stderr)
         return 1
     other = [k for k in sorted(before.keys() | now.keys())
-             if k not in (draft_key, cq_key) and k not in handed and before.get(k) != now.get(k)]
+             if k not in (draft_key, cq_key) and before.get(k) != now.get(k)
+             and not (k in handed and not (root / k).exists())                       # 사람이 옮긴 초안
+             and owners.get(k.split("#", 1)[0], rel) == rel]
     if other:
         print("변경 승인 뒤에 계약 질문 말고도 바뀐 것이 있습니다. 먼저 다시 승인하세요"
               f"(python scripts/approve.py {rel}):\n  - " + "\n  - ".join(other), file=sys.stderr)
         return 1
+    spec_text = g.read(root / rel / "spec.md")
+    print(f"확정할 계약 질문과 답 ({cq_key}):")
+    print("\n".join("  " + x for x in (g.section(spec_text, g.CONTRACT_QUESTIONS) or "(없음)").strip().splitlines()))
+    try:   # git 이 있으면 마지막 커밋과의 차이도 보인다
+        old = subprocess.run(["git", "show", f"HEAD:{rel}/spec.md"], cwd=root, capture_output=True, text=True, timeout=5)
+        if old.returncode == 0:
+            a = (g.section(old.stdout, g.CONTRACT_QUESTIONS) or "").strip().splitlines()
+            b = (g.section(spec_text, g.CONTRACT_QUESTIONS) or "").strip().splitlines()
+            diff = [x for x in difflib.unified_diff(a, b, lineterm="", n=0) if x[:1] in "+-" and x[:3] not in ("+++", "---")]
+            if diff:
+                print("마지막 커밋과 다른 줄:\n" + "\n".join("  " + x for x in diff))
+    except (OSError, subprocess.SubprocessError):
+        pass
     if before.get(cq_key) != now.get(cq_key):
         print(f"계약 질문의 답을 기록합니다: {cq_key}")
     if dest.exists():
