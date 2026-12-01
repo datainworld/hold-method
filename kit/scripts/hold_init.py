@@ -131,6 +131,16 @@ def guard_works(root: Path, py: str) -> bool:
     return r.returncode == 2
 
 
+def kit_tag() -> str | None:
+    """이 키트를 받은 판 태그 (git 으로 받았을 때). 패치 판(v0.N.x)을 받아도 키트 판 표기는 0.N 이다."""
+    try:
+        r = subprocess.run(["git", "-C", str(KIT.parent), "describe", "--tags", "--exact-match", "HEAD"],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
+
+
 def write(dst: Path, text: str | None, src: Path | None, force: bool, done: list[str], skipped: list[str], root: Path) -> None:
     rel = dst.relative_to(root).as_posix()
     if dst.exists() and not force:
@@ -193,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 기존 CLAUDE.md 가 있으면 HOLD 규칙을 따로 쓰고 가져오기 한 줄만 더한다 (기존 내용은 그대로)
     claude_md = root / "CLAUDE.md"
+    merged_claude = False
     if pv is None and claude_md.exists() and "HOLD 방법론" not in claude_md.read_text(encoding="utf-8"):   # 첫 설치만
         write(root / "CLAUDE.hold.md", None, KIT / "templates/CLAUDE.md", args.upgrade, done, skipped, root)
         text = claude_md.read_text(encoding="utf-8")
@@ -200,6 +211,7 @@ def main(argv: list[str] | None = None) -> int:
             with claude_md.open("a", encoding="utf-8") as fh:
                 fh.write(("" if text.endswith("\n") else "\n") + "\n# HOLD 방법론 규칙\n@CLAUDE.hold.md\n")
             done.append("CLAUDE.md (+ @CLAUDE.hold.md)")
+            merged_claude = True
             notes.append("기존 CLAUDE.md 는 그대로 두고, HOLD 규칙을 CLAUDE.hold.md 로 써서 끝에 가져오기 한 줄을 더했습니다.")
 
     differs: list[str] = []
@@ -267,7 +279,11 @@ def main(argv: list[str] | None = None) -> int:
     done.append(LOCK)
 
     guard = guard_works(root, py)
-    print(f"HOLD v{HOLD_VERSION} 키트를 {'업그레이드' if args.upgrade else '설치'}했습니다: {root} (profile={args.profile})")
+    if merged_claude:
+        skipped = [x for x in skipped if x != "CLAUDE.md"]
+    tag = kit_tag()
+    print(f"HOLD v{HOLD_VERSION} 키트{f'(받은 태그 {tag})' if tag else ''}를 {'업그레이드' if args.upgrade else '설치'}했습니다: "
+          f"{root} (profile={args.profile})")
     print(f"  보호 훅 시험: {'통과 (보호 경로 편집을 막음)' if guard else '실패 — 훅이 보호 경로를 막지 못했습니다. 사람에게 알리세요'}"
           f" · 훅의 파이썬 명령: {py}")
     for n in notes:
@@ -287,9 +303,10 @@ def main(argv: list[str] | None = None) -> int:
         "  1. docs/architecture/stakeholders.md — 누구를 위한 시스템인가 (사람과 연관 시스템, SH-ID). 에이전트가 초안, 사람이 확정\n"
         "  2. docs/architecture/views/context.md — 시스템 경계 그림. 에이전트가 그리고 사람이 확인\n"
         "  3. docs/architecture/module-map.md — 모듈 후보. 사람이 확정 (.importlinter 의 모듈 이름도 맞춘다)\n"
-        f"  4. {py} scripts/check_views.py 가 통과하면 커밋한다\n"
+        f"  4. {py} scripts/check_views.py 가 경고 없이 통과할 때까지 고친다\n"
         f"  5. {py} scripts/gen_dashboard.py → .hold/dashboard/index.html 을 브라우저로 연다\n"
-        "  6. Claude Code 를 다시 시작한다. 그때부터 보호 훅이 정의서·승인 기록 등 사람 소유 파일을 지킨다\n"
+        "  6. 커밋한다\n"
+        "  7. Claude Code 를 다시 시작한다. 그때부터 보호 훅이 정의서·승인 기록 등 사람 소유 파일을 지킨다\n"
         "  (다른 코딩 에이전트: AGENTS.md 를 따르고, pre-commit install 로 커밋 전 검사를 켠다)"
     )
     return 0 if guard else 1

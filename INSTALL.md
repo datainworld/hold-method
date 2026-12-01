@@ -10,7 +10,7 @@ https://github.com/datainworld/hold-method/blob/main/INSTALL.md 를 읽고 그 �
 
 에이전트가 설치하고 시험한 뒤, 몇 가지를 묻습니다. 누구를 위한 시스템인지, 무엇과 주고받는지, 큰 기능 덩어리가 무엇인지입니다. 그 답으로 착수 문서 초안을 쓰고, 확인을 받아 커밋합니다. 끝나면 Claude Code를 다시 시작합니다. 그때부터 보호 훅이 사람 소유 파일을 지킵니다.
 
-준비물: Git, Python 3.11 이상, 코딩 에이전트. Windows는 Git for Windows가 필요합니다(Claude Code도 이것을 씁니다).
+준비물: Git, Python 3.11 이상, 코딩 에이전트. Windows는 Git for Windows가 필요합니다(Claude Code도 이것을 씁니다). 있으면 좋은 것: `import-linter`(모듈 경계 검사), `pre-commit`(커밋 전 검사).
 
 ---
 
@@ -19,7 +19,7 @@ https://github.com/datainworld/hold-method/blob/main/INSTALL.md 를 읽고 그 �
 이 문서를 읽은 코딩 에이전트는 아래 순서를 그대로 따릅니다. 사람에게 묻는 것은 **[묻기]** 표시가 있는 곳뿐입니다. 명령의 `python`은 이 컴퓨터에서 동작하는 이름(`python3`일 수 있음)으로 바꿔 씁니다.
 
 지킬 것:
-- 설치하는 것은 **판(태그)** 입니다. `main`의 판이 아닌 내용을 설치하지 않습니다.
+- 설치하는 것은 **판(태그)** 입니다. `main` 브랜치의 최신 커밋처럼 태그가 붙지 않은 내용은 설치하지 않습니다.
 - 받은 저장소는 **프로젝트 밖** 임시 폴더에 둡니다. 프로젝트 안에 넣지 않습니다.
 - 사람 소유 파일(이해관계자 정의서, 모듈 지도)은 **초안만** 쓰고 사람이 확정합니다.
 - 승인(`scripts/approve.py`)은 실행하지 않습니다. 사람이 합니다.
@@ -38,11 +38,22 @@ https://github.com/datainworld/hold-method/blob/main/INSTALL.md 를 읽고 그 �
 git ls-remote --tags --refs https://github.com/datainworld/hold-method.git "v*"
 ```
 
-나온 태그 가운데 **가장 높은 판**을 고릅니다(`v0.2.1` > `v0.2` > `v0.1`, 숫자로 비교). 그 판을 프로젝트 밖 임시 폴더에 받습니다.
+나온 태그 가운데 **가장 높은 판**을 고릅니다(`v0.2.1` > `v0.2` > `v0.1`, 숫자로 비교). 임시 폴더는 OS와 상관없이 이렇게 만듭니다.
+
+```bash
+python -c "import tempfile; print(tempfile.mkdtemp(prefix='hold-'))"
+```
+
+출력된 폴더를 `<임시폴더>`로 쓰고, 그 판을 받은 뒤 받은 것이 태그인지 확인합니다.
 
 ```bash
 git clone --depth 1 --branch <판> https://github.com/datainworld/hold-method.git <임시폴더>/hold-method
+git -C <임시폴더>/hold-method describe --tags --exact-match HEAD
 ```
+
+두 번째 명령이 `<판>`을 그대로 출력해야 합니다. 다르거나 오류면 멈추고 사람에게 알립니다. 같은 이름의 브랜치를 받은 것일 수 있습니다.
+
+받은 판의 `INSTALL.md`가 지금 읽은 것과 다르면, **받은 판의 절차**를 따릅니다.
 
 ### 3. 설치
 
@@ -51,7 +62,8 @@ python <임시폴더>/hold-method/kit/scripts/hold_init.py --target .
 ```
 
 - 프로필은 기본 `lite`입니다. 사람이 규제나 감사 대응이 필요하다고 이미 말했을 때만 `--profile standard` 또는 `regulated`를 씁니다([6장](method/06-profiles.md)).
-- 출력에서 **"보호 훅 시험: 통과"** 를 확인합니다. 실패면 멈추고, 출력을 그대로 사람에게 보여 줍니다.
+- 출력에서 **"보호 훅 시험: 통과"로 시작하는 줄**을 확인합니다. 실패면 멈추고, 출력을 그대로 사람에게 보여 줍니다.
+- 패치 판(`v0.N.x`)을 받아도 출력과 `hold.toml`의 판은 `0.N`으로 나옵니다. 키트 판 표기에는 패치 번호를 붙이지 않으며, 정상입니다. 출력 첫 줄에 받은 태그가 함께 나옵니다.
 - 기존 `CLAUDE.md`나 `.claude/settings.json`이 있었으면, 설치 스크립트가 원래 내용을 지키며 합쳤다는 줄이 출력됩니다. 그 줄을 사람에게 전합니다.
 - 프로젝트에 웹 프런트엔드가 있으면, 웹 확장([9장](method/09-web.md), [extensions/web](extensions/web/README.md))이 있다고 알리기만 합니다. 설치는 사람이 원할 때 따로 합니다.
 
@@ -63,21 +75,24 @@ Claude Code는 다시 시작한 뒤에 새 훅을 확실히 적용합니다. 사
    - 이 시스템을 쓰거나 영향을 받는 사람·조직은 누구인가
    - 주고받는 외부 시스템(API, DB, 다른 서비스)은 무엇인가
    - 지금 생각하는 큰 기능 덩어리는 무엇인가
-2. 답을 바탕으로 초안을 씁니다. 양식은 설치된 파일 그대로 따르고, Claude Code면 `hold-architecture` 스킬을 씁니다.
+2. 답을 바탕으로 초안을 씁니다. 양식은 설치된 파일 그대로 따릅니다. Claude Code면 `.claude/skills/hold-architecture/SKILL.md`를 읽고 따릅니다. 이 세션에서는 아직 스킬 목록에 없을 수 있습니다.
    - `docs/architecture/stakeholders.md`: 사람과 연관 시스템, SH-ID
    - `docs/architecture/views/context.md`: 시스템 경계 그림(mermaid)
    - `docs/architecture/module-map.md`: 모듈 후보. 기존 코드가 있으면 실제 모듈 기준
-   - `.importlinter`: 모듈 이름을 맞춥니다
+   - `.importlinter`: 모듈 이름을 맞춥니다. 양식의 예시 이름(`places` 등)은 지웁니다
+   - 기존 코드가 `app/modules/<이름>/` 구조가 아니면 **코드를 옮기지 않습니다.** 모듈 지도와 `.importlinter`는 지금 있는 파일·패키지 이름으로 쓰고, 구조를 바꿀지는 나중에 사람이 변경(spec)으로 정한다고 모듈 지도에 적습니다. `hold.toml [paths]`가 실제 구조와 다르면 맞출 값을 제안하고, 사람이 확인하면 고칩니다
+   - 착수 중에 사람이 정해야 할 일을 발견하면(예: 외부 호출이 실패할 때 어떻게 할지) 고르지 않고 `docs/issues/`에 "결정 필요" 이슈로 남깁니다
 3. **[묻기]** 세 문서의 요점을 몇 줄로 보여 주고 확인받습니다. 고칠 것을 반영합니다. 모듈 지도는 사람이 확정하는 문서이므로, 확신이 없는 모듈은 "후보"로 표시합니다.
-4. `python scripts/check_views.py`가 통과할 때까지 고칩니다.
+4. `python scripts/check_views.py`가 **경고 없이** 통과할 때까지 고칩니다. 설치 직후에는 "양식의 자리표시가 남아 있습니다" 경고가 나오고, 착수 문서를 채우면 사라집니다. `lint-imports`가 있으면 실행해 통과를 확인합니다. 없으면 마무리 안내에 "모듈 경계 검사는 아직 돌려 보지 않았다"고 적습니다.
 5. `python scripts/gen_dashboard.py`를 실행하고, 대시보드(`.hold/dashboard/index.html`)의 경로를 알려 줍니다.
-6. **[묻기]** 커밋해도 되는지 묻고, 허락하면 `HOLD v<판> 설치와 착수`로 커밋합니다.
+6. **[묻기]** 커밋해도 되는지 묻고, 허락하면 받은 태그로 `HOLD <태그> 설치와 착수`(예: `HOLD v0.2.1 설치와 착수`)라고 커밋합니다. 그다음 임시 폴더를 지웁니다.
 
 ### 5. 마무리 안내 (사람에게 그대로 전한다)
 
 - **Claude Code를 다시 시작하세요.** 그때부터 보호 훅이 계약·채점 기준·정의서·승인 기록·검사 장치를 에이전트로부터 지킵니다. 훅 설정을 확인하라는 안내가 나오면 확인해 주세요.
 - 이제 변경을 하나씩 진행합니다. 만들고 싶은 것을 말하면 에이전트가 `changes/<날짜-이름>/spec.md`를 씁니다. 사람은 [HOLD 한 장](method/HOLD.md)의 **관문 셋**에서만 멈춥니다.
 - 승인은 사람이 **별도 터미널**에서 실행합니다: `python scripts/approve.py changes/<폴더>`. 에이전트 세션 안에서는 실행되지 않게 막혀 있습니다.
+- 착수 중에 남긴 "결정 필요" 이슈가 있으면 그 목록을 알립니다. 대시보드 맨 위 "사람의 결정 대기"에도 보입니다.
 - 방법론 때문에 불편했던 점은 그날 `docs/hold/friction.md`에 한 줄로 적습니다. 판을 고치는 근거가 됩니다.
 
 ### 판 올리기 (이미 설치된 프로젝트)

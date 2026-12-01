@@ -47,6 +47,7 @@ RQ_LINE = re.compile(r"^\s*[-*]\s*RQ-\d{3,4}\s*[:：]", re.M)
 MERMAID_BLOCK = re.compile(r"```mermaid\s*\n(.*?)```", re.S)
 COMPONENT_KINDS = ("C4Component", "C4Container", "flowchart", "graph ")
 SKIP_LINE = re.compile(r"^\s*>?\s*생략\s*:", re.M)
+PLACEHOLDER = re.compile(r"<예\s*[:：]|\|\s*<[^<>|/!][^<>|]*>\s*\||\"<[^<>\"/!][^<>\"]*>\"")   # 양식 자리표시: <예: …>, 표 칸·그림 상자 전체가 <…>
 FLOW_SKIP = re.compile(r"^\s*>?\s*흐름\s*생략\s*:\s*\S", re.M)   # 데이터·문구만 바뀌는 변경: 시퀀스 대신 이유 한 줄
 
 DEFAULTS = {
@@ -171,6 +172,12 @@ def check_stage0(root: Path, paths: dict, report: Report) -> set[str]:
         if not blocks:
             report.fail(ctx.relative_to(root), "컨텍스트 뷰에 mermaid 블록이 없습니다")
         check_mermaid_render(blocks, ctx.relative_to(root), report)
+    # 착수가 끝나지 않음: 양식의 자리표시(<예: …>, <모듈> 같은 칸)가 남아 있다 (경고 — 착수 중에는 정상)
+    for f in (reg, ctx, root / paths.get("module_map", "docs/architecture/module-map.md")):
+        if f.exists():
+            body = re.sub(r"<!--.*?-->", "", f.read_text(encoding="utf-8"), flags=re.S)
+            if PLACEHOLDER.search(body):
+                report.warn(f"{f.relative_to(root).as_posix()}: 양식의 자리표시(<예: …> 등)가 남아 있습니다. 착수가 끝나지 않았습니다")
     return ids
 
 

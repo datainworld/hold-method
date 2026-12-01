@@ -120,3 +120,20 @@ def test_설치는_프로필과_필수_폴더를_만든다(tmp_path):
     for d in ["changes/_template", "docs/adr", "tests/golden", ".claude/skills/hold-views"]:
         assert (root / d).is_dir(), d
     assert ".hold/logs/" in (root / ".gitignore").read_text(encoding="utf-8")
+
+
+def test_착수_전에는_자리표시_경고가_나고_양식_예시는_마찰로_세지_않는다(tmp_path):
+    root = tmp_path / "p"
+    subprocess.run([sys.executable, str(KIT / "scripts/hold_init.py"), "--target", str(root)], check=True, capture_output=True)
+    res = subprocess.run([sys.executable, str(root / "scripts/check_views.py")], cwd=root, capture_output=True, text=True)
+    assert res.returncode == 0
+    for f in ("stakeholders.md", "views/context.md", "module-map.md"):
+        assert f"docs/architecture/{f}: 양식의 자리표시" in res.stdout + res.stderr, f
+    sys.path.insert(0, str(root / "scripts"))
+    try:
+        import gen_dashboard  # noqa: E402
+        m = gen_dashboard.collect(root)
+        assert m.friction == [] and m.friction_unread == 0
+    finally:
+        sys.path.pop(0)
+        sys.modules.pop("gen_dashboard", None)
