@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     by = args.by or git_user(root)
     if not by:
         ap.error("--by 가 필요합니다 (git user.name 도 비어 있음)")
-    stamp = dt.datetime.now().isoformat(timespec="seconds")
+    stamp = dt.datetime.now().isoformat(timespec="microseconds")
 
     if args.contract:
         if kind != "change":
