@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""HOLD 사실 뷰 생성 — 원칙 H8 "보이게 만든다", 규칙 R08 (의도 뷰는 사람이 그리고, 사실 뷰는 코드에서 만든다).
+"""HOLD 사실 뷰 생성 — 원칙 H8 "보이게 만든다", 규칙 R5 (의도 뷰는 사람이 그리고, 사실 뷰는 코드에서 만든다).
 
 v0.1(Lite)에서는 계약 클래스 뷰 하나를 만듭니다.
   - 계약 패키지(hold.toml [paths].contracts, 기본 app/contracts)의 Pydantic 모델과 Enum 을 읽어
   - Mermaid classDiagram 을 docs/architecture/views/generated/contracts.md 에 씁니다.
-계약 게이트(Stage 2.5)에서 사람이 승인하는 자료는 이 그림입니다. Python 을 읽지 않고도 계약을 검토할 수 있습니다.
+계약 확정(관문 2)에서 사람이 보는 자료는 이 그림입니다. Python 을 읽지 않고도 계약을 검토할 수 있습니다.
 
 사용법:
   python scripts/gen_views.py           # 다시 생성

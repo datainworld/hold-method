@@ -9,7 +9,7 @@
 - 같은 판 재실행: 없는 파일만 씁니다. 이미 있는 파일은 덮어쓰지 않고, 키트 파일이 판과 다르면 알려 줍니다.
 - 판 올리기: 사람이 먼저 hold.toml 의 [hold].version 을 새 판으로 고친 뒤 --upgrade 로 실행합니다.
   키트 소유 파일(훅, 스크립트, 스킬, 양식)만 교체하고, 사람 소유 파일(hold.toml, CLAUDE.md, 정의서, 뷰, 모듈 지도,
-  승인 기록, 측정 시트)은 절대 덮어쓰지 않습니다. 판이 맞지 않으면 아무것도 쓰지 않고 멈춥니다.
+  승인 기록, 마찰 기록)은 절대 덮어쓰지 않습니다. 판이 맞지 않으면 아무것도 쓰지 않고 멈춥니다.
 .claude/settings.json 이 이미 있으면 .claude/settings.hold.json 으로 따로 쓰고, 합치는 방법을 안내합니다.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ COPIES = [
     ("scripts/gen_views.py", "scripts/gen_views.py"),
     ("scripts/gen_dashboard.py", "scripts/gen_dashboard.py"),
     ("scripts/approve.py", "scripts/approve.py"),
-    ("skills/hold-intent/SKILL.md", ".claude/skills/hold-intent/SKILL.md"),
+    ("skills/hold-spec/SKILL.md", ".claude/skills/hold-spec/SKILL.md"),
     ("skills/hold-architecture/SKILL.md", ".claude/skills/hold-architecture/SKILL.md"),
     ("skills/hold-views/SKILL.md", ".claude/skills/hold-views/SKILL.md"),
     ("skills/hold-report/SKILL.md", ".claude/skills/hold-report/SKILL.md"),
@@ -41,16 +41,14 @@ COPIES = [
     ("templates/stakeholders.md", "docs/architecture/stakeholders.md"),
     ("templates/context.md", "docs/architecture/views/context.md"),
     ("templates/module-map.md", "docs/architecture/module-map.md"),
-    ("templates/change/intent.md", "changes/_template/intent.md"),
     ("templates/change/spec.md", "changes/_template/spec.md"),
     ("templates/change/plan.md", "changes/_template/plan.md"),
     ("templates/module-CLAUDE.md", "docs/hold/templates/module-CLAUDE.md"),
-    ("templates/friction.md", "docs/hold/friction/_template.md"),
+    ("templates/friction.md", "docs/hold/friction.md"),
     ("templates/issue.md", "docs/issues/_template.md"),
     ("templates/mockup/_template.html", "docs/mockups/_template.html"),
     ("templates/approvals.toml", "docs/hold/approvals.toml"),
     ("templates/ci/hold-check.yml", "docs/hold/templates/ci-hold-check.yml"),
-    ("templates/measurement.csv", "docs/hold/measurement.csv"),
     ("templates/importlinter.example", ".importlinter"),
     ("templates/pre-commit-config.yaml", ".pre-commit-config.yaml"),
 ]
@@ -58,6 +56,7 @@ COPIES = [
 KIT_OWNED = {dst for src, dst in COPIES if src.startswith(("hooks/", "scripts/", "skills/"))}
 UPGRADE_REPLACE = KIT_OWNED | {dst for src, dst in COPIES if dst.startswith(("changes/_template/", "docs/hold/templates/"))
                                or dst.endswith("_template.md") or dst.endswith("_template.html")}
+# friction.md 는 사람이 쓰는 기록이라 업그레이드 때도 교체하지 않는다
 LOCK = "docs/hold/kit.lock.json"
 
 EMPTY_DIRS = ["docs/adr", "docs/issues", "docs/mockups", "docs/architecture/views/generated", "tests/contracts", "tests/golden", "tests/evals"]
@@ -109,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     pv = project_version(root)
     if pv is not None and pv != HOLD_VERSION:
         print(f"이 프로젝트는 HOLD v{pv} 를 고정했습니다 (hold.toml). 이 키트는 v{HOLD_VERSION} 입니다. 아무것도 쓰지 않았습니다.\n"
-              f"판을 올리려면 사람이 hold.toml 의 version 을 \"{HOLD_VERSION}\" 으로 고치고, 그 변경을 intent 로 남긴 뒤 "
+              f"판을 올리려면 사람이 hold.toml 의 version 을 \"{HOLD_VERSION}\" 으로 고치고, 그 이유를 이슈로 남긴 뒤 "
               "--upgrade 로 다시 실행하세요 (8장 동결: 프로젝트 단위).", file=sys.stderr)
         return 2
     if args.upgrade and pv is None:
@@ -169,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     if merge_note:
         print("  ! " + merge_note)
     print(
-        "\n다음 할 일 (Stage 0)\n"
+        "\n다음 할 일 (착수)\n"
         "  1. docs/architecture/stakeholders.md 에 사람과 연관 시스템을 적는다\n"
         "  2. docs/architecture/views/context.md 에 컨텍스트 뷰를 그린다\n"
         "  3. .importlinter 의 모듈 이름을 프로젝트에 맞게 고친다\n"

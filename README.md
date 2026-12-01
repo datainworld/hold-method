@@ -31,9 +31,10 @@
 
 ## 읽는 순서
 
+0. **[`method/HOLD.md`](method/HOLD.md) — 한 장 요약. 여기부터 읽으세요.**
 1. [`method/00-charter.md`](method/00-charter.md) — 헌장: 목적, 문제 인식(세 부채, 두 가지 실패), 범위
 2. [`method/01-principles.md`](method/01-principles.md) — 원칙 H1~H10 (H1 사람의 역할 세 영역)
-3. [`method/02-process.md`](method/02-process.md) — 8단계 프로세스, 게이트, 게이트 보고
+3. [`method/02-process.md`](method/02-process.md) — 착수, 작은 변경, 관문 셋
 4. [`method/03-stakeholders-views.md`](method/03-stakeholders-views.md) 3.6절 — 비주얼 도구 세 종
 5. [`method/06-profiles.md`](method/06-profiles.md) — 내 프로젝트에 맞는 프로필 고르기
 6. [`method/05-kit.md`](method/05-kit.md) — 키트 설치와 통제 대응표
@@ -53,7 +54,7 @@ python scripts/gen_dashboard.py        # 비주얼 도구 → .hold/dashboard/in
 python scripts/approve.py changes/<id>/spec.md --by <ID>   # 사람의 승인 기록 (사람이 실행)
 ```
 
-설치 후 할 일은 `docs/architecture/stakeholders.md`(이해관계자 정의서)와 `docs/architecture/views/context.md`(시스템 컨텍스트 뷰)를 채우는 것입니다. 이것이 Stage 0입니다.
+설치 후 할 일은 `docs/architecture/stakeholders.md`(이해관계자 정의서)와 `docs/architecture/views/context.md`(시스템 컨텍스트 뷰)를 채우는 것입니다. 이것이 착수입니다. 그다음은 [HOLD 한 장](method/HOLD.md)의 "관문 셋"을 따릅니다.
 
 ## 개정 방식
 

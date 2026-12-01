@@ -144,17 +144,20 @@ def test_ADV20_끝_슬래시_없는_보호_폴더도_폴더로_본다(project):
 STAKE = "| SH-U01 | 사용자 | 사용자 | a | b | c | agent | x |\n"
 SPEC = """# Spec: 검색
 
-근거: intent.md · 상태: {status}
+변경: 20261101-s · 발안: SH-U01{label}
+
+## 문제와 원하는 결과
+검색이 안 된다.
 
 ## 요구사항
 - RQ-001: 검색어로 후보를 찾는다.
 
-## 이해관계자 영향
-| ID | 방향 | 내용 | 통보 |
+## 영향
+| 이해관계자 | 방향 | 내용 | 알려야 하나 |
 |---|---|---|---|
 | SH-U01 | 시스템 → 이해관계자 | 응답 | 아니오 |
 
-## 뷰
+## 그림
 ```mermaid
 sequenceDiagram
     A->>B: 요청
@@ -162,11 +165,10 @@ sequenceDiagram
 """
 
 
-def base(project, status="approved"):
+def base(project, label=""):
     write(project, "docs/architecture/stakeholders.md", STAKE)
     write(project, "docs/architecture/views/context.md", "```mermaid\nflowchart LR\n A-->B\n```\n")
-    write(project, "changes/20261101-s/intent.md", "# Intent: 검색\n\n상태: accepted\n\n## 이해관계자\n- SH-U01\n")
-    write(project, "changes/20261101-s/spec.md", SPEC.format(status=status))
+    write(project, "changes/20261101-s/spec.md", SPEC.format(label=label))
 
 
 def test_ADV05_판이_다르면_설치하지_않는다(project):
@@ -195,31 +197,50 @@ def test_ADV05_ADV16_키트_파일이_판과_다르면_검사가_실패한다(pr
     assert res.returncode == 1 and "키트 파일이 고정한 판" in res.stdout
 
 
-def test_ADV06_승인_대기는_승인이_아니다(project):
-    base(project, status="승인 대기")
-    res = run_script(project, "gen_dashboard.py", "--check")
-    assert res.returncode == 1 and "정해진 값이 아닙니다" in res.stdout
+def _collect(project):
+    sys.path.insert(0, str(project / "scripts"))
+    try:
+        import gen_dashboard  # noqa: E402
+        return gen_dashboard.collect(project)
+    finally:
+        sys.path.pop(0)
+        sys.modules.pop("gen_dashboard", None)
 
 
-def test_ADV07_승인_라벨만_있고_기록이_없으면_실패(project):
-    base(project)
-    res = run_script(project, "check_views.py")
-    assert res.returncode == 1 and "승인 기록" in res.stdout
+@pytest.mark.parametrize("label", [" · 상태: 승인 대기", " · 상태: approved", " · 승인: 여행자 A"])
+def test_ADV06_ADV07_문서의_승인_글자는_승인이_아니다(project, label):
+    """v0.2 단순화: 승인은 승인 기록으로만 판정한다. 문서의 글자(라벨)는 무시한다."""
+    base(project, label=label)
+    m = _collect(project)
+    assert m.reqs["RQ-001"].approved is False
+    approve(project, "changes/20261101-s")
+    assert _collect(project).reqs["RQ-001"].approved is True
 
 
 def test_ADV07_승인_뒤에_요구사항이_바뀌면_실패(project):
     base(project)
-    assert approve(project, "changes/20261101-s/spec.md").returncode == 0
+    assert approve(project, "changes/20261101-s").returncode == 0
     assert run_script(project, "check_views.py").returncode == 0
     spec = project / "changes/20261101-s/spec.md"
     spec.write_text(spec.read_text(encoding="utf-8").replace("후보를 찾는다", "후보를 모두 찾는다"), encoding="utf-8")
     res = run_script(project, "check_views.py")
-    assert res.returncode == 1 and "승인 뒤에 바뀌었습니다" in res.stdout
+    assert res.returncode == 1 and "승인 뒤에 바뀌었습니다" in res.stdout and "spec.md#요구사항" in res.stdout
+
+
+def test_ADV07_변경_승인에_묶인_목업이_바뀌어도_실패(project):
+    base(project)
+    write(project, "docs/mockups/m.html", "<!-- hold-mockup: 요구사항=RQ-001; 변경=20261101-s -->\n<title>화면</title><p>A</p>")
+    assert approve(project, "changes/20261101-s").returncode == 0
+    m = _collect(project)
+    assert m.mockups[0].approved and not m.errors
+    write(project, "docs/mockups/m.html", "<!-- hold-mockup: 요구사항=RQ-001; 변경=20261101-s -->\n<title>화면</title><p>B</p>")
+    res = run_script(project, "check_views.py")
+    assert res.returncode == 1 and "docs/mockups/m.html" in res.stdout
 
 
 def test_ADV07_에이전트_세션에서는_승인할_수_없다(project):
     base(project)
-    res = subprocess.run([sys.executable, str(project / "scripts/approve.py"), "changes/20261101-s/spec.md", "--by", "x",
+    res = subprocess.run([sys.executable, str(project / "scripts/approve.py"), "changes/20261101-s", "--by", "x",
                           "--root", str(project)], capture_output=True, text=True, env={**os.environ, "CLAUDECODE": "1"})
     assert res.returncode == 2
 
@@ -233,7 +254,7 @@ def test_ADV07_에이전트_세션에서는_승인할_수_없다(project):
 ])
 def test_ADV08_ADV11_깨진_일정_행은_오류(project, row, msg):
     base(project)
-    approve(project, "changes/20261101-s/spec.md")
+    approve(project, "changes/20261101-s")
     write(project, "changes/20261101-s/plan.md", "# Plan\n\n상태: draft\n\n## 모듈별 작업 범위\n- x\n\n## 일정\n"
           "| 작업 | 모듈 | 요구사항 | 예정 시작 | 예정 완료 | 실제 완료 | 상태 |\n|---|---|---|---|---|---|---|\n" + row + "\n")
     res = run_script(project, "gen_dashboard.py", "--check")
@@ -242,7 +263,7 @@ def test_ADV08_ADV11_깨진_일정_행은_오류(project, row, msg):
 
 def test_ADV08_파이프_이스케이프는_칸을_나누지_않는다(project):
     base(project)
-    approve(project, "changes/20261101-s/spec.md")
+    approve(project, "changes/20261101-s")
     write(project, "changes/20261101-s/plan.md", "# Plan\n\n## 모듈별 작업 범위\n- x\n\n## 일정\n"
           "| 작업 | 모듈 | 요구사항 | 예정 시작 | 예정 완료 | 실제 완료 | 상태 |\n|---|---|---|---|---|---|---|\n"
           "| a \\| b | x | RQ-001 | 2026-11-01 | 2026-11-02 | | 진행 |\n")
@@ -251,7 +272,7 @@ def test_ADV08_파이프_이스케이프는_칸을_나누지_않는다(project):
 
 def test_ADV09_skip된_테스트와_docstring_밖의_글자는_연결이_아니다(project):
     base(project)
-    approve(project, "changes/20261101-s/spec.md")
+    approve(project, "changes/20261101-s")
     write(project, "tests/test_s.py", 'import pytest\n\n@pytest.mark.skip(reason="RQ-001 not yet")\ndef test_a():\n    """RQ-001"""\n')
     write(project, "tests/test_data.py", 'DATA = "RQ-1234"\n\ndef test_b():\n    assert DATA\n')
     sys.path.insert(0, str(project / "scripts"))
@@ -264,7 +285,7 @@ def test_ADV09_skip된_테스트와_docstring_밖의_글자는_연결이_아니�
 
 def test_ADV10_결정_필요_이슈는_결정과_승인_없이_닫을_수_없다(project):
     base(project)
-    approve(project, "changes/20261101-s/spec.md")
+    approve(project, "changes/20261101-s")
     issue = "# ISS-001: 정렬\n\n- 유형: 결정 필요\n- 상태: 닫힘\n- 열림: 2026-11-01\n- 닫힘: {closed}\n- 관련: RQ-001\n\n## 결정\n{decision}\n"
     write(project, "docs/issues/ISS-001-a.md", issue.format(closed="", decision=""))
     res = run_script(project, "gen_dashboard.py", "--check")
@@ -278,7 +299,7 @@ def test_ADV10_결정_필요_이슈는_결정과_승인_없이_닫을_수_없다
 
 def test_ADV11_생성_실패는_낡은_그림을_남기지_않는다(project, monkeypatch):
     base(project)
-    approve(project, "changes/20261101-s/spec.md")
+    approve(project, "changes/20261101-s")
     run_script(project, "gen_dashboard.py")
     sys.path.insert(0, str(project / "scripts"))
     import gen_dashboard  # noqa: E402
@@ -291,8 +312,8 @@ def test_ADV11_생성_실패는_낡은_그림을_남기지_않는다(project, mo
 
 def test_ADV15_보존본은_목업을_내장하고_입력_해시를_남긴다(project):
     base(project)
-    approve(project, "changes/20261101-s/spec.md")
-    write(project, "docs/mockups/m.html", "<!-- hold-mockup: 요구사항=RQ-001; 상태=draft -->\n<title>화면</title><p>원래 화면</p>")
+    approve(project, "changes/20261101-s")
+    write(project, "docs/mockups/m.html", "<!-- hold-mockup: 요구사항=RQ-001 -->\n<title>화면</title><p>원래 화면</p>")
     run_script(project, "gen_dashboard.py", "--snapshot", "g2", "--today", "2026-11-03")
     snap = (project / "docs/hold/snapshots/20261103-g2.html").read_text(encoding="utf-8")
     assert "srcdoc=" in snap and "원래 화면" in snap
@@ -308,7 +329,7 @@ def test_ADV16_보호_목록에_검사_장치와_승인_기록이_있다(project
 
 def test_ADV20_대시보드_데이터는_파싱되는_JSON이다(project):
     base(project)
-    approve(project, "changes/20261101-s/spec.md")
+    approve(project, "changes/20261101-s")
     run_script(project, "gen_dashboard.py")
     html = (project / ".hold/dashboard/index.html").read_text(encoding="utf-8")
     raw = html.split('<script type="application/json" id="hold-data">', 1)[1].split("</script>", 1)[0]

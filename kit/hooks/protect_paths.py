@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HOLD 보호 경로 훅 (PreToolUse) — 원칙 H1 "사람의 역할", 규칙 R01·R04·R10·R24.
+"""HOLD 보호 경로 훅 (PreToolUse) — 원칙 H1 "사람의 역할", 규칙 R1 (사람 소유 파일은 고치지 않는다).
 
 사람이 소유한 경로(계약, 채점 기준, 이해관계자 정의서, 승인 기록, 설정, 검사 스크립트)를 에이전트가
 고치려 하면 도구 실행 전에 막고, 이유와 할 일을 에이전트에게 돌려줍니다.
@@ -100,7 +100,7 @@ SNAP = ".hold/logs/protect_snap.json"
 MESSAGE = (
     "{path} 는 사람이 소유한 파일입니다 (HOLD H1). 수정하지 마세요.\n"
     "변경이 필요하면 작업을 멈추고, 무엇을 왜 바꿔야 하는지와 선택지를 사람에게 보고하세요.\n"
-    "계약이나 채점 기준이 원인이라면 changes/ 아래에 intent.md 초안을, 결정이 필요하면 docs/issues/ 에 "
+    "계약이나 채점 기준이 원인이라면 changes/ 아래에 spec.md 초안을, 결정이 필요하면 docs/issues/ 에 "
     "'결정 필요' 이슈를 제안하세요."
 )
 
@@ -708,7 +708,7 @@ def main() -> int:
               file=sys.stderr)
         return 2
     if not allowed:
-        log(root, cfg, {"hook": "protect_paths", "verdict": "block", "tool": data.get("tool_name"), "detail": message.splitlines()[0]})
+        log(root, cfg, {"hook": "protect_paths", "verdict": "block", "rules": ["R1"], "tool": data.get("tool_name"), "detail": message.splitlines()[0]})
         print(message, file=sys.stderr)
         return 2
     return 0

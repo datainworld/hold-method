@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
         "  2. python .claude/hold-web/sync.py --pin 1.0.0     # MWG 고정·검증된 사본 (Node.js 22+, npm)\n"
         "  3. .pre-commit-config.yaml 에 extensions/web/kit/templates/pre-commit-snippet.yaml 을 붙인다 (Standard 이상 필수)\n"
         "  4. python .claude/hold-web/web_check.py 가 통과하면 커밋하고 Claude Code 를 다시 시작한다\n"
-        "  5. 실증 중인 프로젝트라면 이 설치를 changes/ 의 intent 로 남긴다 (extensions/README.md)"
+        "  5. 실증 중인 프로젝트라면 이 설치를 결정 필요 이슈로 남긴다 (extensions/README.md)"
     )
     return 0
 

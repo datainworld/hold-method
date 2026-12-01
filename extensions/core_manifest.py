@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HOLD 코어 동결 매니페스트 — 확장 규약 조건 3("확장은 코어 파일을 바꾸지 않는다")의 기계 증명.
 
-코어 = method/ (본문·부록), kit/, tests/, examples/, 판 ADR (method-adr/0001, 0003~0005)
+코어 = method/ (본문·부록), kit/, tests/, examples/, 판 ADR (method-adr/0001, 0003~0006)
 판을 낸 시점의 코어 파일 목록과 내용 해시를 extensions/core-v<판>.sha256 에 적어 두고 (v0.1 매니페스트는 기록으로 남김),
 지금의 코어가 그와 같은지 검사합니다. 줄바꿈(CRLF/LF)은 같게 취급합니다 (Windows 체크아웃 대비).
 
@@ -20,7 +20,7 @@ REPO = Path(__file__).resolve().parent.parent
 CORE_VERSION = "0.2"
 MANIFEST = REPO / "extensions" / f"core-v{CORE_VERSION}.sha256"
 CORE_DIRS = ["method", "kit", "tests", "examples"]
-CORE_GLOBS = ["method-adr/0001-*.md", "method-adr/0003-*.md", "method-adr/0004-*.md", "method-adr/0005-*.md"]
+CORE_GLOBS = ["method-adr/0001-*.md", "method-adr/0003-*.md", "method-adr/0004-*.md", "method-adr/0005-*.md", "method-adr/0006-*.md"]
 SKIP_PARTS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hold"}
 
 

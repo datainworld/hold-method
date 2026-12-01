@@ -1,25 +1,27 @@
-"""R19·R20·R21: 요구사항 추적, 일정 표, 비주얼 도구 생성 — 위반은 걸리고 정상은 통과하는지."""
+"""R4·R5·R2: 요구사항 추적, 일정 표, 비주얼 도구 생성, 변경 승인 — 위반은 걸리고 정상은 통과하는지."""
 import subprocess
 import sys
 
 from conftest import KIT, approve, run_hook, run_script, write
 
 STAKE = "| SH-U01 | 사용자 | 사용자 | a | b | c | agent | x |\n"
-INTENT = "# Intent: 검색\n\n상태: accepted\n\n## 이해관계자\n- 발안: SH-U01\n"
 SPEC = """# Spec: 검색
 
-근거: intent.md · 상태: {status}
+변경: 20261101-search · 발안: SH-U01
+
+## 문제와 원하는 결과
+검색이 안 된다.
 
 ## 요구사항
 - RQ-001: 검색어로 후보를 찾는다.
 - RQ-002: 실패하면 실패 메시지를 돌려준다.
 
-## 이해관계자 영향
-| ID | 방향 | 내용 | 통보 |
+## 영향
+| 이해관계자 | 방향 | 내용 | 알려야 하나 |
 |---|---|---|---|
 | SH-U01 | 시스템 → 이해관계자 | 응답 | 아니오 |
 
-## 뷰
+## 그림
 ```mermaid
 sequenceDiagram
     A->>B: 요청
@@ -27,8 +29,6 @@ sequenceDiagram
 ```
 """
 PLAN = """# Plan: 검색
-
-상태: approved
 
 ## 모듈별 작업 범위
 ### search
@@ -45,11 +45,10 @@ PLAN = """# Plan: 검색
 def setup(project, status="approved", rq2="RQ-002", state="진행"):
     write(project, "docs/architecture/stakeholders.md", STAKE)
     write(project, "docs/architecture/views/context.md", "```mermaid\nflowchart LR\n A-->B\n```\n")
-    write(project, "changes/20261101-search/intent.md", INTENT)
-    write(project, "changes/20261101-search/spec.md", SPEC.format(status=status))
+    write(project, "changes/20261101-search/spec.md", SPEC)
     write(project, "changes/20261101-search/plan.md", PLAN.format(rq2=rq2, state=state))
     if status == "approved":
-        res = approve(project, "changes/20261101-search/spec.md")
+        res = approve(project, "changes/20261101-search")
         assert res.returncode == 0, res.stderr
 
 
@@ -60,7 +59,8 @@ def test_정상_추적은_통과하고_대시보드가_생성된다(project):
     res = run_script(project, "gen_dashboard.py", "--today", "2026-11-03")
     assert res.returncode == 0, res.stderr
     html = (project / ".hold/dashboard/index.html").read_text(encoding="utf-8")
-    for text in ("요구사항 추적표", "세부 공정표", "이슈 관리표", "RQ-001", "gantt", "제품 목업", "사람의 결정 대기 없음"):
+    for text in ("요구사항 추적표", "세부 공정표", "이슈 관리표", "RQ-001", "gantt", "제품 목업", "사람의 결정 대기 없음",
+                 "방법론 점검표", "승인(기록)"):
         assert text in html, text
 
 
@@ -74,8 +74,7 @@ def test_spec_요구사항에_RQ_ID가_없으면_실패(project):
 
 def test_중복된_RQ_ID는_실패(project):
     setup(project)
-    write(project, "changes/20261102-other/intent.md", INTENT)
-    write(project, "changes/20261102-other/spec.md", SPEC.format(status="draft"))
+    write(project, "changes/20261102-other/spec.md", SPEC)
     res = run_script(project, "check_views.py")
     assert res.returncode == 1 and "이미 쓴 요구사항 ID" in res.stdout
 
@@ -159,3 +158,33 @@ def test_설치하면_대시보드_도구와_양식이_들어온다(project):
                 ".claude/skills/hold-report/SKILL.md"):
         assert (project / rel).exists(), rel
     assert ".hold/dashboard/" in (project / ".gitignore").read_text(encoding="utf-8")
+
+
+def test_방법론_점검표는_훅_기록과_마찰_기록에서_자동으로_만든다(project):
+    setup(project)
+    run_hook(project, "protect_paths.py", {"tool_name": "Write", "tool_input": {"file_path": "hold.toml"}})   # R1 작동
+    write(project, "docs/hold/friction.md", "# 마찰 기록\n\n- 2026-11-02 · R4, H8 · 그림 절이 과했다 · 아니오 · 10분\n")
+    sys.path.insert(0, str(project / "scripts"))
+    try:
+        import gen_dashboard  # noqa: E402
+        m = gen_dashboard.collect(project)
+    finally:
+        sys.path.pop(0)
+        sys.modules.pop("gen_dashboard", None)
+    rows = {c["rule"]: c for c in m.checklist}
+    assert [c["rule"] for c in m.checklist] == ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
+    assert rows["R1"]["hooks"] == 1 and rows["R4"]["friction"] == 1
+    assert "승인 기록 1건" in rows["R2"]["note"]
+
+
+def test_변경_승인_한_번에_spec이_링크한_ADR이_묶인다(project):
+    setup(project, status="draft")
+    write(project, "docs/adr/0001-search.md", "# ADR 0001: 검색 모듈\n")
+    spec = project / "changes/20261101-search/spec.md"
+    spec.write_text(spec.read_text(encoding="utf-8").replace("검색이 안 된다.", "검색이 안 된다. ADR: docs/adr/0001-search.md"),
+                    encoding="utf-8")
+    res = approve(project, "changes/20261101-search")
+    assert res.returncode == 0 and "docs/adr/0001-search.md" in res.stdout
+    html_ok = run_script(project, "gen_dashboard.py")
+    assert html_ok.returncode == 0
+    assert "승인 (변경 승인에 포함)" in (project / ".hold/dashboard/index.html").read_text(encoding="utf-8")

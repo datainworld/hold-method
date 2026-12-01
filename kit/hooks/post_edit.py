@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HOLD 수정 직후 검사 훅 (PostToolUse) — 규칙 R02·R03·R05·R06·R19·R20·R21.
+"""HOLD 수정 직후 검사 훅 (PostToolUse) — 규칙 R1(결과 검사)·R3(구조)·R4(산출물)·R5(대시보드 생성).
 
 에이전트가 파일을 고친 직후, 고친 파일의 종류에 맞는 검사를 돌리고
 실패하면 그 결과를 에이전트에게 돌려줍니다 (종료 코드 2).
@@ -7,14 +7,16 @@
 - changes/**/*.md, 이해관계자 정의서, 컨텍스트 뷰 → scripts/check_views.py (해당 변경만)
 - docs/issues/*.md, docs/mockups/*.html → 그 파일의 추적 정합성 (gen_dashboard.validate)
 - *.py → lint-imports (.importlinter 가 있을 때), pyright <파일> (설치되어 있을 때)
-- 산출물(md·html)을 고쳤거나 Bash 를 실행했으면 비주얼 도구(대시보드)를 다시 만든다 (R21).
+- 산출물(md·html)을 고쳤거나 Bash 를 실행했으면 비주얼 도구(대시보드)를 다시 만든다 (R5).
   생성이 실패하면 낡은 그림 대신 실패 안내 페이지를 남기고 에이전트에게 알린다.
-- Bash 실행 뒤에는 보호 경로가 실행 전 스냅샷(protect_paths.py)과 같은지 비교해, 바뀌었으면 바로 보고한다 (R01 결과 검사)
+- Bash 실행 뒤에는 보호 경로가 실행 전 스냅샷(protect_paths.py)과 같은지 비교해, 바뀌었으면 바로 보고한다 (R1 결과 검사)
+- 실패마다 규칙 ID 를 붙여 .hold/logs/hooks.jsonl 에 남긴다 — 대시보드의 "방법론 점검표"가 이것을 센다
 검사 도구가 설치되어 있지 않으면 건너뜁니다 (훅이 작업을 막지 않게).
 """
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -88,7 +90,7 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
         if rel.parts[: len(changes.parts)] == changes.parts and len(rel.parts) > len(changes.parts) + 1:
             only = [root / changes / rel.parts[len(changes.parts)]]
         report = check_views.run(root, only)
-        failures += report.failures
+        failures += [f"[R4] {f}" for f in report.failures]
 
     issues = Path(paths.get("issues", "docs/issues"))
     mockups = Path(paths.get("mockups", "docs/mockups"))
@@ -97,7 +99,7 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
         try:
             import gen_dashboard  # noqa: E402
             errors, _ = gen_dashboard.validate(root)
-            failures += [e for e in errors if e.startswith(rel.as_posix() + ":")]
+            failures += [f"[R4] {e}" for e in errors if e.startswith(rel.as_posix() + ":")]
         except ImportError:
             pass
 
@@ -105,16 +107,16 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
         if (root / ".importlinter").exists() and shutil.which("lint-imports"):
             r = run_tool(["lint-imports"], root)
             if r:
-                failures.append("모듈 경계 위반 (R02):\n" + r)
+                failures.append("[R3] 모듈 경계 위반:\n" + r)
         if shutil.which("pyright"):
             r = run_tool(["pyright", str(rel)], root)
             if r:
-                failures.append("타입 검사 실패 (R03):\n" + r)
+                failures.append("[R3] 타입 검사 실패:\n" + r)
     return failures
 
 
 def refresh_dashboard(root: Path) -> str | None:
-    """비주얼 도구를 산출물과 같게 유지한다 (R21). 실패하면 낡은 그림 대신 실패 안내를 남기고 메시지를 돌려준다."""
+    """비주얼 도구를 산출물과 같게 유지한다 (R5). 실패하면 낡은 그림 대신 실패 안내를 남기고 메시지를 돌려준다."""
     sys.path.insert(0, str(root / "scripts"))
     try:
         import gen_dashboard  # noqa: E402
@@ -124,7 +126,7 @@ def refresh_dashboard(root: Path) -> str | None:
         gen_dashboard.build(root)
         return None
     except Exception as e:  # noqa: BLE001
-        msg = f"대시보드를 다시 만들지 못했습니다 ({type(e).__name__}: {e}). python scripts/gen_dashboard.py 로 원인을 확인하세요."
+        msg = f"[R5] 대시보드를 다시 만들지 못했습니다 ({type(e).__name__}: {e}). python scripts/gen_dashboard.py 로 원인을 확인하세요."
         try:
             gen_dashboard.write_failure(root, msg)
         except Exception:  # noqa: BLE001
@@ -142,6 +144,11 @@ def protected_changes(root: Path, cfg: dict) -> list[str]:
     return protect_paths.snapshot_diff(root, protect_paths.protected_paths(cfg, root))
 
 
+def rules_of(failures: list[str]) -> list[str]:
+    """실패 메시지 앞의 [R…] 표시를 모아 규칙 ID 목록으로 (방법론 점검표용)."""
+    return [m.group(1) for f in failures if (m := re.match(r"\[(R\d)\]", f))]
+
+
 def main() -> int:
     root = project_root()
     cfg = load_config(root)
@@ -151,18 +158,18 @@ def main() -> int:
         return 0
     failures: list[str] = []
     if cfg.get("_error"):
-        failures.append(cfg.pop("_error") + "\n보호 훅은 기본 보호 목록으로 판정 중입니다. 사람에게 알리세요.")
+        failures.append("[R1] " + cfg.pop("_error") + "\n보호 훅은 기본 보호 목록으로 판정 중입니다. 사람에게 알리세요.")
     if data.get("tool_name") == "Bash":
         changed = protected_changes(root, cfg)
         if changed:
-            log(root, cfg, {"hook": "post_edit", "verdict": "protected_changed", "files": changed[:20]})
-            failures.append("방금 실행한 명령 뒤에 사람이 소유한 파일이 바뀌었습니다 (HOLD H1, R01 결과 검사):\n  - "
+            failures.append("[R1] 방금 실행한 명령 뒤에 사람이 소유한 파일이 바뀌었습니다 (HOLD H1, 결과 검사):\n  - "
                             + "\n  - ".join(changed[:20])
                             + "\n작업을 멈추고, 무엇이 왜 바뀌었는지 사람에게 보고하세요. 되돌리는 것도 사람이 합니다.")
         msg = refresh_dashboard(root)
         if msg:
             failures.append(msg)
         if failures:
+            log(root, cfg, {"hook": "post_edit", "verdict": "fail", "tool": "Bash", "rules": rules_of(failures)})
             print("HOLD 검사가 실패했습니다.\n\n" + "\n\n".join(failures), file=sys.stderr)
             return 2
         return 0
@@ -176,7 +183,7 @@ def main() -> int:
         if msg:
             failures.append(msg)
     if failures:
-        log(root, cfg, {"hook": "post_edit", "verdict": "fail", "file": rel.as_posix(), "count": len(failures)})
+        log(root, cfg, {"hook": "post_edit", "verdict": "fail", "file": rel.as_posix(), "rules": rules_of(failures)})
         print("HOLD 검사가 실패했습니다. 아래를 고친 뒤 계속하세요.\n\n" + "\n\n".join(failures), file=sys.stderr)
         return 2
     return 0

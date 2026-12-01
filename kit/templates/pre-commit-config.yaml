@@ -3,7 +3,7 @@ repos:
   - repo: local
     hooks:
       - id: hold-check-views
-        name: HOLD 산출물·필수 뷰·요구사항 추적 검사 (R05·R06·R19·R20)
+        name: HOLD 산출물·필수 뷰·요구사항 추적 검사 (R4)
         entry: python scripts/check_views.py
         language: system
         pass_filenames: false
@@ -15,19 +15,19 @@ repos:
         pass_filenames: false
         always_run: true
       - id: hold-dashboard-check
-        name: HOLD 요구사항 추적·승인 기록 검사 (R19·R20·R24)
+        name: HOLD 요구사항 추적·승인 기록 검사 (R2·R4)
         entry: python scripts/gen_dashboard.py --check
         language: system
         pass_filenames: false
         always_run: true
       - id: hold-contract-golden
-        name: 계약·골든 테스트 (R04). 한 번이라도 커밋된 적이 있으면 "테스트 0개"는 실패
+        name: 계약·골든 테스트 (R3). 한 번이라도 커밋된 적이 있으면 "테스트 0개"는 실패
         entry: python -c "import subprocess,sys; t=subprocess.run(['git','ls-tree','-r','--name-only','HEAD','--','tests/contracts','tests/golden'],capture_output=True,text=True).stdout.strip(); r=subprocess.call([sys.executable,'-m','pytest','tests/contracts','tests/golden','-q']); sys.exit(0 if r==0 or (r==5 and not t) else (r or 1))"
         language: system
         pass_filenames: false
         always_run: true
       - id: hold-lint-imports
-        name: 모듈 경계 검사 (R02)
+        name: 모듈 경계 검사 (R3)
         entry: lint-imports
         language: system
         pass_filenames: false

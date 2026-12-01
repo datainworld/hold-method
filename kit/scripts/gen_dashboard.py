@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""HOLD 비주얼 도구 생성 — 원칙 H8 "보이게 만든다", 규칙 R19·R20·R21.
+"""HOLD 비주얼 도구 생성 — 원칙 H8 "보이게 만든다", 규칙 R4(추적 검사)·R5(생성)·R2(승인 기록 대조).
 
 사람과 에이전트가 같은 그림을 보고 이야기하도록, 커밋된 산출물에서 HTML 대시보드 하나를 만듭니다.
 탭 세 개가 비주얼 도구 세 종입니다 (방법론 3.6절).
 
-  공정 현황  요구사항 추적표, 계획 대비 진행(세부 공정표), 이슈 관리표, 사람의 결정 대기
+  공정 현황  사람의 결정 대기, 변경 현황(관문 셋), 계획 대비 진행, 요구사항 추적표, 세부 공정표, 이슈 관리표,
+             방법론 점검표(자동: 훅 기록·검사 결과·마찰 기록)
   아키텍처   컨텍스트 뷰, 모듈 지도와 모듈 의존(사실), 계약 클래스 뷰, 핵심 흐름(단계별 재생), 이해관계자, ADR
   제품 목업  docs/mockups/*.html 목록과 미리보기
 
 대시보드는 산출물에서 **생성**합니다. 손으로 고치지 않습니다 (다시 만들면 덮어씁니다).
-원본을 고치면 그림이 바뀝니다: spec.md 의 RQ-ID, plan.md 의 "## 일정" 표, docs/issues/, docs/mockups/.
+원본을 고치면 그림이 바뀝니다: spec.md 의 RQ-ID, plan.md 의 "## 일정" 표, docs/issues/, docs/mockups/, docs/hold/friction.md.
+"승인"은 승인 기록(docs/hold/approvals.toml)과 지금 내용의 해시가 같을 때만 표시합니다.
 
 사용법:
   python scripts/gen_dashboard.py                  # .hold/dashboard/index.html 생성 (Git 밖)
@@ -39,7 +41,6 @@ except ModuleNotFoundError:  # Python < 3.11
 RQ_ID = re.compile(r"\bRQ-\d{3,4}\b")
 RQ_LINE = re.compile(r"^\s*[-*]\s*(RQ-\d{3,4})\s*[:：]\s*(.+?)\s*$")
 SH_ID = re.compile(r"\bSH-[A-Z]\d{2,3}\b")
-STATUS_VALUE = re.compile(r"상태\s*[:：]\s*\**\s*([^·|*\n]+?)\s*\**\s*(?:·|\||$)", re.M)
 MERMAID_BLOCK = re.compile(r"```mermaid\s*\n(.*?)```", re.S)
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 MOCKUP_META = re.compile(r"<!--\s*hold-mockup:(.*?)-->", re.S)
@@ -49,10 +50,24 @@ SCHEDULE_COLUMNS = ["작업", "모듈", "요구사항", "예정 시작", "예정
 SCHEDULE_STATES = {"예정", "진행", "완료", "보류"}
 ISSUE_TYPES = {"결함", "위험", "결정 필요", "사고"}
 ISSUE_STATES = {"열림", "진행", "닫힘"}
-# 문서 상태 어휘 (정확히 이 값만 받는다 — "승인 대기" 같은 값은 오류)
-APPROVED = {"approved", "accepted", "승인"}
-DRAFT = {"draft", "초안", "검토 중", "review"}
-STAGES = ["0 착수", "1 Plan", "2 Design", "2.5 계약", "3 Build", "4 Test", "5 Deploy", "6 Maintain"]
+# 승인은 문서의 "상태" 글자가 아니라 승인 기록(docs/hold/approvals.toml)으로만 판정한다 (R2)
+# 변경 하나가 지나는 길: 사람이 멈춰서 보는 관문은 셋 (2장)
+STAGES = ["spec 작성", "승인 · 관문 1", "계약 확정 · 관문 2", "구현", "PR · 관문 3"]
+RULES = [
+    ("R1", "사람 소유 파일(보호 경로·비밀)은 고치지 않는다"),
+    ("R2", "사람이 고를 일은 고르지 않는다 — 확정은 승인 기록으로"),
+    ("R3", "모듈은 공개 창구로만, 계약을 깨지 않는다"),
+    ("R4", "산출물은 검사기를 통과한다"),
+    ("R5", "그림과 대시보드는 생성한다"),
+    ("R6", "진행과 완료는 사실대로 보인다"),
+    ("R7", "버그는 재현 테스트부터"),
+    ("R8", "불편은 그날 한 줄로 남긴다"),
+]
+WEB_RULES = [("W1", "웹 지원 기준·정책·가이드 버전은 사람이 고정한다"),
+             ("W2", "프런트엔드 코드는 고정된 가이드 검사를 통과한다")]
+WEB_RULE_MAP = {"R14": "W1", "R17": "W1", "R15": "W2", "R16": "W2", "R18": "R2"}   # 웹 키트의 옛 번호
+FRICTION_LINE = re.compile(r"^\s*-\s*(\d{4}-\d{2}-\d{2})\s*·\s*([^·]+?)\s*·\s*(.+)$")
+RULE_REF = re.compile(r"\b(R[1-8]|W[12]|H(?:10|[1-9]))\b")
 DATE_MIN, DATE_MAX = dt.date(2000, 1, 1), dt.date(2100, 12, 31)
 
 DEFAULT_PATHS = {
@@ -69,6 +84,8 @@ DEFAULT_PATHS = {
     "mockups": "docs/mockups",
     "tests": "tests",
     "approvals": "docs/hold/approvals.toml",
+    "friction": "docs/hold/friction.md",
+    "hook_log": ".hold/logs/hooks.jsonl",
     "dashboard": ".hold/dashboard/index.html",
     "snapshots": "docs/hold/snapshots",
 }
@@ -126,23 +143,6 @@ def first_heading(text: str, default: str) -> str:
         if line.startswith("# "):
             return line[2:].strip()
     return default
-
-
-def status_of(text: str) -> str:
-    """문서 머리(처음 8줄)의 '상태:' 값. 줄 끝 또는 '·' 까지 전부."""
-    head = "\n".join(text.splitlines()[:8])
-    m = STATUS_VALUE.search(head)
-    return m.group(1).strip() if m else ""
-
-
-def status_kind(value: str) -> str | None:
-    """'approved' | 'draft' | None(정해진 어휘가 아님)."""
-    v = value.strip().casefold()
-    if v in APPROVED:
-        return "approved"
-    if v in DRAFT or v == "":
-        return "draft"
-    return None
 
 
 def split_row(line: str) -> list[str]:
@@ -205,6 +205,48 @@ def load_approvals(root: Path, rel: str, errors: list[str]) -> dict[tuple[str, s
     return out
 
 
+def mockup_meta(text: str) -> dict[str, str] | None:
+    mm = MOCKUP_META.search(text)
+    if not mm:
+        return None
+    meta = {}
+    for part in mm.group(1).split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            meta[k.strip()] = v.strip()
+    return meta
+
+
+def change_components(root: Path, paths: dict, cid: str) -> list[tuple[str, str]]:
+    """변경 승인 한 번에 묶이는 것: spec 의 요구사항 절, 그 변경의 목업(표식 변경=<cid> 또는 spec 링크),
+    spec 이 링크한 ADR, 계약 초안. [(경로, 절)] — 절이 "" 면 파일 전체."""
+    rel = f"{paths['changes']}/{cid}"
+    spec = read(root / rel / "spec.md")
+    comps = {(f"{rel}/spec.md", "요구사항")}
+    mock_dir, adr_dir = paths["mockups"].rstrip("/"), paths["adr"].rstrip("/")
+    for m in re.finditer(re.escape(mock_dir) + r"/[\w.\-]+\.html", spec):
+        comps.add((m.group(0), ""))
+    for m in re.finditer(re.escape(adr_dir) + r"/[\w.\-]+\.md", spec):
+        comps.add((m.group(0), ""))
+    mdir = root / mock_dir
+    if mdir.exists():
+        for f in mdir.glob("*.html"):
+            meta = mockup_meta(read(f)) or {}
+            if meta.get("변경") == cid and not f.name.startswith("_"):
+                comps.add((f.relative_to(root).as_posix(), ""))
+    if (root / rel / "contract_draft.py").exists():
+        comps.add((f"{rel}/contract_draft.py", ""))
+    return sorted(comps)
+
+
+def component_hashes(root: Path, comps: list[tuple[str, str]]) -> dict[str, str]:
+    return {f"{f}#{part}" if part else f: (approval_hash(root / f, part or None) or "없음") for f, part in comps}
+
+
+def combined_hash(hashes: dict[str, str]) -> str:
+    return hashlib.sha256("\n".join(f"{k}={v}" for k, v in sorted(hashes.items())).encode("utf-8")).hexdigest()
+
+
 @dataclass
 class Task:
     change: str
@@ -234,7 +276,6 @@ class Change:
     cid: str
     title: str
     has: dict[str, bool]
-    spec_status: str
     approved: bool
     tasks: list[Task]
     sequences: list[str]
@@ -274,7 +315,10 @@ class Model:
     reqs: dict[str, Requirement] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
     mockups: list[Mockup] = field(default_factory=list)
-    adrs: list[tuple[str, str, str, bool]] = field(default_factory=list)
+    adrs: list[tuple[str, str, str]] = field(default_factory=list)
+    approvals: int = 0
+    checklist: list[dict] = field(default_factory=list)
+    friction: list[tuple[str, str, str]] = field(default_factory=list)
     inputs: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -385,21 +429,23 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
     m = Model(root, paths, cfg, today or dt.date.today())
     approvals = load_approvals(root, paths["approvals"], m.errors)
 
-    def approved_by_record(rel: str, part: str, label_kind: str | None, what: str) -> bool:
-        """승인 기록(보호 경로)과 내용 해시로 판정한다 (R24). 라벨만 'approved' 인 것은 오류."""
-        rec = approvals.get((rel, part))
-        h = approval_hash(root / rel, part or None)
-        if rec:
-            if rec.get("sha256") != h:
-                m.errors.append(f"{rel}: {what}이(가) 승인 뒤에 바뀌었습니다 (승인 기록과 내용 해시가 다름). "
-                                "사람이 다시 승인하거나(scripts/approve.py) 새 intent 로 돌아가세요")
-                return False
-            if label_kind != "approved":
-                m.warnings.append(f"{rel}: 승인 기록은 있는데 문서의 상태 표시가 승인이 아닙니다")
+    m.approvals = len(approvals)
+    approved_files: set[str] = set()
+
+    def check_record(key: str, part: str, now: str | None, what: str, parts_now: dict[str, str] | None = None) -> bool:
+        """승인 기록(보호 경로)과 지금 내용 해시가 같은가 (R2). 기록이 있는데 다르면 '승인 뒤 변경' 오류."""
+        rec = approvals.get((key, part))
+        if not rec:
+            return False
+        if rec.get("sha256") == now:
             return True
-        if label_kind == "approved":
-            m.errors.append(f"{rel}: 상태는 승인인데 사람의 승인 기록({paths['approvals']})이 없습니다. "
-                            "승인은 사람이 python scripts/approve.py 로 남깁니다")
+        detail = ""
+        if parts_now is not None:
+            before = dict(x.split("=", 1) for x in rec.get("parts", []) if "=" in x)
+            diff = [k for k in sorted(before.keys() | parts_now.keys()) if before.get(k) != parts_now.get(k)]
+            detail = " 바뀐 것: " + ", ".join(diff) if diff else ""
+        m.errors.append(f"{key}: {what}이(가) 승인 뒤에 바뀌었습니다.{detail} "
+                        "사람이 다시 승인하거나(python scripts/approve.py) 새 변경으로 하세요 (R2)")
         return False
 
     def track(rel: str) -> None:
@@ -412,16 +458,18 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
     dirs = sorted(p for p in cdir.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))) if cdir.exists() else []
     seen: dict[str, str] = {}
     for d in dirs:
-        intent, spec, plan = read(d / "intent.md"), read(d / "spec.md"), read(d / "plan.md")
+        spec, plan = read(d / "spec.md"), read(d / "plan.md")
         rel = d.relative_to(root).as_posix()
-        for name, text in (("intent.md", intent), ("spec.md", spec), ("plan.md", plan)):
+        for name, text in (("spec.md", spec), ("plan.md", plan)):
             if text:
                 track(f"{rel}/{name}")
-                if status_kind(status_of(text)) is None:
-                    m.errors.append(f"{rel}/{name}: 상태 '{status_of(text)}'는 정해진 값이 아닙니다 "
-                                    f"(draft·초안·검토 중 / approved·accepted·승인)")
-        spec_status = status_of(spec)
-        approved = bool(spec) and approved_by_record(f"{rel}/spec.md", "요구사항", status_kind(spec_status), "요구사항")
+        approved = False
+        if spec:
+            comps = change_components(root, paths, d.name)
+            hashes = component_hashes(root, comps)
+            approved = check_record(rel, "", combined_hash(hashes), "변경(요구사항·목업·ADR·계약 초안)", hashes)
+            if approved:
+                approved_files.update(f for f, part in comps if not part)
         if spec:
             body = section(spec, "요구사항") or ""
             for line in body.splitlines():
@@ -435,11 +483,12 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 seen[rid] = f"{rel}/spec.md"
                 m.reqs[rid] = Requirement(rid, txt, d.name, approved)
         tasks = parse_schedule(plan, d.name, f"{rel}/plan.md", m.errors) if plan else []
-        seqs = [b for b in MERMAID_BLOCK.findall(section(spec, "뷰") or "") if b.lstrip().startswith("sequenceDiagram")] if spec else []
-        m.changes.append(Change(d.name, first_heading(intent or spec, d.name).split(":", 1)[-1].strip(),
-                                {"intent": bool(intent), "spec": bool(spec), "plan": bool(plan),
+        seqs = [b for b in MERMAID_BLOCK.findall(section(spec, "그림") or section(spec, "뷰") or "")
+                if b.lstrip().startswith("sequenceDiagram")] if spec else []
+        m.changes.append(Change(d.name, first_heading(spec, d.name).split(":", 1)[-1].strip(),
+                                {"spec": bool(spec), "plan": bool(plan),
                                  "contract_draft": (d / "contract_draft.py").exists()},
-                                spec_status, approved, tasks or [], seqs))
+                                approved, tasks or [], seqs))
 
     def link(rid: str, where: str) -> Requirement | None:
         r = m.reqs.get(rid)
@@ -500,7 +549,7 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 decision = (section(text, "결정") or "")
                 if not re.sub(r"<!--.*?-->", "", decision, flags=re.S).strip():
                     m.errors.append(f"{relf}: 결정 필요 이슈가 '## 결정' 없이 닫혔습니다. 결정은 사람이 적습니다")
-                elif not approved_by_record(relf, "결정", "approved", "결정"):
+                elif not check_record(relf, "결정", approval_hash(f, "결정"), "결정"):
                     m.errors.append(f"{relf}: 결정 필요 이슈를 닫으려면 사람의 승인 기록이 있어야 합니다 (python scripts/approve.py {relf})")
             related = [x.strip() for x in re.split(r"[,\s]+", meta.get("관련", "")) if x.strip()]
             issue = Issue(iid, title.split(":", 1)[-1].strip(), kind, state, meta.get("열림", ""), meta.get("닫힘", ""),
@@ -520,22 +569,14 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
             text = read(f)
             relf = f.relative_to(root).as_posix()
             track(relf)
-            meta = {}
-            mm = MOCKUP_META.search(text)
-            if mm:
-                for part in mm.group(1).split(";"):
-                    if "=" in part:
-                        k, v = part.split("=", 1)
-                        meta[k.strip()] = v.strip()
-            else:
-                m.warnings.append(f"{relf}: '<!-- hold-mockup: 요구사항=RQ-…; 상태=draft; 변경=… -->' 표식이 없습니다")
-            kind = status_kind(meta.get("상태", ""))
-            if kind is None:
-                m.errors.append(f"{relf}: 목업 상태 '{meta.get('상태')}'는 정해진 값이 아닙니다 (draft / approved)")
-            ok = approved_by_record(relf, "", kind, "목업")
+            meta = mockup_meta(text)
+            if meta is None:
+                meta = {}
+                m.warnings.append(f"{relf}: '<!-- hold-mockup: 요구사항=RQ-…; 변경=… -->' 표식이 없습니다")
+            ok = relf in approved_files or check_record(relf, "", approval_hash(f, None), "목업")
             tm = TITLE_TAG.search(text)
             mock = Mockup(relf, html.unescape(tm.group(1).strip()) if tm else f.stem,
-                          RQ_ID.findall(meta.get("요구사항", "")), meta.get("상태", ""), meta.get("변경", ""), ok)
+                          RQ_ID.findall(meta.get("요구사항", "")), "승인" if ok else "미승인", meta.get("변경", ""), ok)
             m.mockups.append(mock)
             for rid in mock.rqs:
                 r = link(rid, relf)
@@ -549,9 +590,13 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
             relf = f.relative_to(root).as_posix()
             text = read(f)
             track(relf)
-            st = status_of(text)
-            ok = approved_by_record(relf, "", status_kind(st) if status_kind(st) == "approved" else None, "ADR")
-            m.adrs.append((relf, first_heading(text, f.stem), st or "-", ok))
+            if relf in approved_files:
+                how = "승인 (변경 승인에 포함)"
+            elif check_record(relf, "", approval_hash(f, None), "ADR"):
+                how = "승인 (단독)"
+            else:
+                how = "미승인"
+            m.adrs.append((relf, first_heading(text, f.stem), how))
 
     # 끊긴 추적 (경고: 다음 단계에서 채워질 수 있음)
     for r in m.reqs.values():
@@ -559,7 +604,59 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
             m.warnings.append(f"{r.rid}: plan.md 일정 표에 이 요구사항을 맡은 작업이 없습니다")
         if r.tasks and all(t.state == "완료" for t in r.tasks) and not r.tests:
             m.warnings.append(f"{r.rid}: 작업은 모두 완료인데 이 ID 를 docstring 에 적은 테스트가 없습니다 (검증 누락)")
+    build_checklist(m)
     return m
+
+
+def build_checklist(m: Model) -> None:
+    """방법론 점검표 (자동): 규칙마다 훅이 작동한 횟수, 지금의 위반·경고, 마찰 기록 수, 관련 수치.
+    사람이 채우는 칸은 없다. 프로젝트가 끝나면 이 표로 규칙마다 유지·수정·삭제를 판정한다 (8장)."""
+    rules = list(RULES) + (list(WEB_RULES) if "web" in m.cfg else [])
+    hooks = {rid: 0 for rid, _ in rules}
+    log = m.root / m.paths["hook_log"]
+    if log.exists():
+        for line in read(log).splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            for rid in rec.get("rules", []) + ([rec["rule"]] if isinstance(rec.get("rule"), str) else []):
+                rid = WEB_RULE_MAP.get(rid, rid)
+                if rid in hooks:
+                    hooks[rid] += 1
+    now = {rid: 0 for rid, _ in rules}
+    for e in m.errors:
+        now["R2" if "승인" in e else "R4"] += 1
+    gaps = sum(1 for w in m.warnings if "검증 누락" in w)
+    now["R6"] += gaps
+    friction = {rid: 0 for rid, _ in rules}
+    fr = m.root / m.paths["friction"]
+    if fr.exists():
+        for line in read(fr).splitlines():
+            mm = FRICTION_LINE.match(line)
+            if not mm or "(예시" in line:
+                continue
+            m.friction.append((mm.group(1), mm.group(2).strip(), mm.group(3).strip()))
+            for rid in RULE_REF.findall(mm.group(2)):
+                if rid in friction:
+                    friction[rid] += 1
+    decisions = [i for i in m.issues if i.kind == "결정 필요"]
+    waits = []
+    for i in decisions:
+        o = _date(i.opened)
+        c = _date(i.closed) if i.state == "닫힘" else m.today
+        if o and c:
+            waits.append((c - o).days)
+    defects = sum(1 for i in m.issues if i.kind == "결함")
+    notes = {
+        "R2": f"승인 기록 {m.approvals}건 · 결정 필요 {len(decisions)}건"
+              + (f" (대기 평균 {sum(waits) / len(waits):.1f}일)" if waits else ""),
+        "R6": f"검증 누락 {gaps}건",
+        "R7": f"결함 이슈 {defects}건",
+        "R8": f"마찰 기록 {len(m.friction)}줄",
+    }
+    m.checklist = [{"rule": rid, "text": text, "hooks": hooks[rid], "now": now[rid],
+                    "friction": friction[rid], "note": notes.get(rid, "")} for rid, text in rules]
 
 
 def req_state(r: Requirement) -> tuple[str, str]:
@@ -576,16 +673,14 @@ def req_state(r: Requirement) -> tuple[str, str]:
 
 
 def change_stage(c: Change) -> int:
-    """산출물로 추정한 현재 단계의 STAGES 인덱스."""
+    """산출물로 추정한 지금 걸린 곳 (STAGES 인덱스)."""
+    if not c.approved:
+        return 1                       # 사람의 승인(관문 1)을 기다림
     if c.tasks and all(t.state == "완료" for t in c.tasks):
-        return 5  # 4 Test
-    if c.has["plan"]:
-        return 4
-    if c.has["spec"] and c.has["contract_draft"] and c.approved:
-        return 3
-    if c.has["spec"]:
-        return 2
-    return 1
+        return 4                       # PR (관문 3)
+    if c.has["contract_draft"] and not c.has["plan"]:
+        return 2                       # 계약 확정(관문 2)
+    return 3                           # 구현
 
 
 def progress(tasks: list[Task], today: dt.date) -> tuple[float, float]:
@@ -695,6 +790,8 @@ def stage_track(c: Change) -> str:
     pills = []
     for i, s in enumerate(STAGES):
         cls = "done" if i < cur else ("now" if i == cur else "")
+        if i == 2 and not c.has["contract_draft"]:
+            cls = "skip"               # 계약이 바뀌지 않는 변경
         pills.append(f'<span class="pill {cls}">{E(s)}</span>')
     return f'<div class="track-row"><div class="cid">{E(c.cid)}<small>{E(c.title)}</small></div><div class="pills">{"".join(pills)}</div></div>'
 
@@ -752,11 +849,21 @@ def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -
     issue_rows = [["ID", "제목", "유형", "상태", "담당", "열림", "닫힘", "관련"]] + [
         [i.iid, i.title, i.kind, i.state, i.owner, i.opened, i.closed, ", ".join(i.related)] for i in m.issues]
     problems = "".join(f"<li class='err'>{E(e)}</li>" for e in m.errors) + "".join(f"<li>{E(w)}</li>" for w in m.warnings)
-    tab1 = (cards + "<h2>단계 현황 <small>산출물로 추정</small></h2>" + tracks
+    ck_rows = "".join(
+        f'<tr><td><b>{E(c["rule"])}</b></td><td>{E(c["text"])}</td><td class="num">{c["hooks"]}</td>'
+        f'<td class="num {"warn" if c["now"] else ""}">{c["now"]}</td><td class="num">{c["friction"]}</td><td>{E(c["note"])}</td></tr>'
+        for c in m.checklist)
+    fr_items = "".join(f"<li>{E(d)} · <b>{E(r)}</b> · {E(t)}</li>" for d, r, t in m.friction[-10:])
+    checklist = ('<h2>방법론 점검표 <small>자동 — 훅 기록·검사 결과·마찰 기록에서. 프로젝트가 끝나면 이 표로 방법론을 개정합니다 (8장)</small></h2>'
+                 '<table><thead><tr><th>규칙</th><th>내용</th><th>훅 작동</th><th>지금 위반·경고</th><th>마찰</th><th>관련 수치</th></tr></thead>'
+                 f'<tbody>{ck_rows}</tbody></table>'
+                 + (f'<h3>최근 마찰 기록 <small>{E(p["friction"])}</small></h3><ul>{fr_items}</ul>' if fr_items else ""))
+    tab1 = (cards + "<h2>변경 현황 <small>산출물로 추정 · 사람의 관문 셋</small></h2>" + tracks
             + "<h2>계획 대비 진행</h2>" + bars
             + "<h2>요구사항 추적표</h2>" + rq_table
             + "<h2>세부 공정표</h2>" + (mermaid(g, "gantt") if g else "") + table_html(task_rows if all_tasks else [])
             + "<h2>이슈 관리표</h2>" + table_html(issue_rows if m.issues else [])
+            + checklist
             + (f"<h2>추적 점검</h2><ul class='problems'>{problems}</ul>" if problems else ""))
 
     # 아키텍처
@@ -779,8 +886,7 @@ def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -
                          + mermaid(s, "seq"))
     mm_tables = md_tables(read(root / p["module_map"]))
     sh_tables = md_tables(read(root / p["stakeholders"]))
-    adr_rows = [["ADR", "제목", "상태", "승인 기록"]] + [
-        [Path(rel).stem, title, st, "있음" if ok else "없음"] for rel, title, st, ok in m.adrs]
+    adr_rows = [["ADR", "제목", "승인"]] + [[Path(rel).stem, title, how] for rel, title, how in m.adrs]
     tab2 = ("<h2>시스템 컨텍스트 <small>의도 뷰</small></h2>" + ("".join(mermaid(b) for b in ctx) or '<p class="muted">없음</p>')
             + "<h2>모듈 지도</h2>" + "".join(table_html(t) for t in mm_tables)
             + "<h2>모듈 의존 <small>사실 뷰 · import 에서 생성</small></h2>" + (dep or '<p class="muted">모듈 없음</p>')
@@ -793,14 +899,14 @@ def render(m: Model, mermaid_src: str, out_path: Path, snapshot: bool = False) -
     mocks = []
     for mk in m.mockups:
         href = urllib.parse.quote(os.path.relpath(root / mk.path, out_path.parent).replace(os.sep, "/"))
-        state = f'{mk.state or "-"}{" (승인 기록)" if mk.approved else ""}'
+        state = mk.state
         # 보존본은 그 시점의 목업을 내장한다 (뒤에 목업이 바뀌어도 보존본은 그대로)
         frame = (f'<iframe srcdoc="{E(read(root / mk.path))}" sandbox="allow-scripts"></iframe>' if snapshot
                  else f'<iframe src="{E(href)}" sandbox="allow-scripts" loading="lazy"></iframe>')
         mocks.append(f'<div class="mock"><h3>{E(mk.title)} <small>{E(mk.path)} · 상태 {E(state)} · '
                      f'{E(", ".join(mk.rqs) or "요구사항 없음")}</small> <a href="{E(href)}" target="_blank">새 창</a></h3>'
                      + frame + '</div>')
-    tab3 = "".join(mocks) or f'<p class="muted">{E(p["mockups"])}/ 에 목업이 없습니다. UI 가 있는 변경은 spec 승인 전에 목업을 만듭니다 (R23).</p>'
+    tab3 = "".join(mocks) or f'<p class="muted">{E(p["mockups"])}/ 에 목업이 없습니다. UI 가 있는 변경은 spec 승인 전에 목업을 만들어 spec 에 링크합니다.</p>'
 
     gen = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     return TEMPLATE.format(
@@ -849,6 +955,8 @@ th {{ background:#f3f4f6; font-weight:600; }}
 .pills {{ display:flex; gap:4px; flex-wrap:wrap; }}
 .pill {{ font-size:11px; padding:3px 8px; border-radius:10px; background:#f3f4f6; color:var(--muted); }}
 .pill.done {{ background:#ccfbf1; color:#115e59; }}
+.pill.skip {{ text-decoration:line-through; opacity:.5; }}
+td.num {{ text-align:right; }} td.num.warn {{ color:var(--bad); font-weight:600; }}
 .pill.now {{ background:var(--acc); color:#fff; animation:pulse 1.8s ease-in-out infinite; }}
 @keyframes pulse {{ 0%,100% {{ box-shadow:0 0 0 0 rgba(15,118,110,.45); }} 50% {{ box-shadow:0 0 0 6px rgba(15,118,110,0); }} }}
 .st {{ font-size:12px; padding:2px 8px; border-radius:10px; white-space:nowrap; }}
@@ -943,7 +1051,7 @@ def write_failure(root: Path, message: str) -> None:
 
 
 def validate(root: Path) -> tuple[list[str], list[str]]:
-    """check_views.py 가 부르는 추적·승인 정합성 검사 (R19·R20·R24). (오류, 경고)"""
+    """check_views.py 가 부르는 추적·승인 정합성 검사 (R2·R4). (오류, 경고)"""
     try:
         m = collect(root)
     except ConfigError as e:

@@ -173,7 +173,7 @@ python .claude/hold-web/sync.py --pin 1.0.0
 python .claude/hold-web/web_check.py
 ```
 
-실증 중인 프로젝트에서 이 설치는 그 프로젝트의 intent로 남깁니다(확장 규약 6).
+실증 중인 프로젝트에서 이 설치는 그 프로젝트의 결정 필요 이슈로 남깁니다(확장 규약 6).
 
 ### CI (3겹째 방어선)
 
@@ -233,13 +233,13 @@ python /tmp/hold-method/extensions/web/kit/hold-web/web_scan.py --root .     # �
 | 단계 | 더하는 것 | 누가 | 검사 |
 | --- | --- | --- | --- |
 | 0 착수 | 사용 환경 표 → `[web]` 정책 → `sync.py --pin` | 사람 | `web_check.py`: 사용 환경(양식 그대로·해당 없음만·없는 ID 금지), 설치·고정 |
-| 1 Plan | 화면을 바꾸는 변경이면 intent의 이해관계자에 그 화면을 쓰는 사람 ID | 발안자 | 코어와 같음 |
+| 1 Plan | 화면을 바꾸는 변경이면 spec의 영향 표에 그 화면을 쓰는 사람 ID | 발안자 | 코어와 같음 |
 | 2 Design | 에이전트가 search·retrieve → spec `## 참조 가이드`에 `mwg:<id>`와 적용점. 대체 전략이 여럿이면 `(웹)` 계약 질문 | 에이전트 초안, 제품 소유자 승인 | 훅·`web_check.py`: 절 하나, `mwg:` 표기, 고정 목록, 자리표시자 금지 (R16) |
 | 2.5 계약 게이트 | `(웹)` 질문에 사람이 답한다. 프로젝트 전체 정책이면 `fallback_policy`로 올리고 `sync.py` | 사람 | `web_check.py`: 정책 동기화 |
 | 3 Build | MWG는 래퍼로만. 프런트엔드 파일이 바뀔 때마다 레거시 검사. 래퍼 밖 호출과 설정 변경은 실행 전에 막힘 | 에이전트 | `web_guard.py`, `mwg.py` (R15·R17) |
 | 4 Test | 지원 기준 밖 브라우저의 동작을 계약 질문의 답대로 고정하는 테스트 | 기준은 사람 소유 | 코어와 같음 |
 | 5 Deploy | PR에 참조 가이드, 레거시 검출, 허용 목록 변경 | 엔지니어 | pre-commit `hold-web-check`, `hold-web-legacy-scan`, CI `install.py --verify` |
-| 6 Maintain | 브라우저 관련 사고는 브라우저·버전을 적고, 원인이 지원 기준이면 사용 환경 갱신과 새 intent | 서비스 소유자 | 코어와 같음 |
+| 6 Maintain | 브라우저 관련 사고는 브라우저·버전을 적고, 원인이 지원 기준이면 사용 환경 갱신과 새 spec | 서비스 소유자 | 코어와 같음 |
 
 ### Build 단계의 흐름
 
@@ -347,5 +347,5 @@ cd extensions/web/tests && python -m pytest -q
 - **v0.2 편입**: 방법론 본문은 9장으로 편입, 코어 훅 약점은 v0.2에서 수정했습니다. 준비물([v0.2-merge/](v0.2-merge/README.md))은 이력으로 남깁니다.
 
 - 확장의 판 번호는 `web-0.N`입니다. 발행 전 적대적 리뷰가 필수입니다(확장 규약 5).
-- **MWG 버전을 올리는 것은 방법론 개정이 아니라 프로젝트의 변경입니다.** `changes/<YYYYMMDD-mwg-x.y.z>/intent.md`에 이유를 적고, 사람이 `sync.py --pin x.y.z`를 실행합니다. `guides.json`과 `lock.json`의 차이가 같은 커밋에 남습니다.
+- **MWG 버전을 올리는 것은 방법론 개정이 아니라 프로젝트의 변경입니다.** 결정 필요 이슈에 이유를 적고, 사람이 `sync.py --pin x.y.z`를 실행합니다. `guides.json`과 `lock.json`의 차이가 같은 커밋에 남습니다.
 - 실증 회고에서 판정할 것: 키트를 코어로 올릴지, R14~R18 각각의 유지·수정·삭제, `--with-guard` 승인 여부, 지원 브라우저 매트릭스 뷰. (확장 규약의 8장 편입은 v0.2에서 했습니다.)

@@ -1,23 +1,14 @@
 # HOLD 승인 기록 — 사람 소유 (보호 경로). python scripts/approve.py 로 사람이 추가합니다.
-# 각 항목: 승인한 파일, 절(part, 비면 파일 전체), 그때의 내용 해시, 승인자, 날짜.
+# file: 승인한 변경 폴더나 파일, part: 절(비면 전체), sha256: 그때의 내용 해시, parts: 변경 승인에 묶인 것들.
 
 [[approval]]
-file = "changes/20261108-dining/spec.md"
-part = "요구사항"
-sha256 = "168b6a797662450ad95f784d7ed9a63a6798e676f34e99e9ca6b7dd99f1dbb54"
-by = "SH-U01"
-date = "2026-11-09"
-
-[[approval]]
-file = "docs/adr/0001-dining-module.md"
+file = "changes/20261108-dining"
 part = ""
-sha256 = "c38182af47c340ea743638e8428c5f4515d9f33457069d9192e6183bc61d95b9"
+sha256 = "e5eee4b51c993d650f5ffa54a993ee1e622b9eaaf2bd470693280a5958daf90a"
 by = "SH-U01"
 date = "2026-11-09"
-
-[[approval]]
-file = "docs/mockups/dining-result.html"
-part = ""
-sha256 = "c82eeb8d222a4078f796023ca8dd6fe85f45306a575437203d43c53ea94d3166"
-by = "SH-U01"
-date = "2026-11-09"
+parts = [
+  "changes/20261108-dining/spec.md#요구사항=168b6a797662450ad95f784d7ed9a63a6798e676f34e99e9ca6b7dd99f1dbb54",
+  "docs/adr/0001-dining-module.md=c38182af47c340ea743638e8428c5f4515d9f33457069d9192e6183bc61d95b9",
+  "docs/mockups/dining-result.html=5197ac8dd8de397c7f9becfa9399d26a7380d01ed4da9b116414877b461372a0",
+]

@@ -1,6 +1,6 @@
 # Plan: 식당 추천
 
-근거: [spec.md](spec.md) · 승인: 여행자 A · 상태: approved
+근거: [spec.md](spec.md)
 
 ## 모듈별 작업 범위
 
@@ -23,15 +23,6 @@
 | 도구 suggest_dining | agent | RQ-001, RQ-004 | 2026-11-10 | 2026-11-11 | | 진행 |
 | 실패 안내 문구 | agent | RQ-004 | 2026-11-11 | 2026-11-12 | | 예정 |
 
-## 순서
-1. dining 모듈 (worktree `feat/dining`)
-2. agent 도구 (worktree `feat/dining-agent`, 1과 병렬 가능)
-
-## 위험
-- 필터를 LLM 프롬프트로 처리하면 놓칠 수 있다 → 필터는 코드(`MealConstraint.judge`)로만
-
-## 증명
-- `tests/golden/test_dining_golden.py` 3개 통과
-
-## 계획 변경 기록
-- 없음
+## 위험과 증명
+- 위험: 필터를 LLM 프롬프트로 처리하면 놓칠 수 있다 → 필터는 코드(`MealConstraint.judge`)로만
+- 증명: `tests/golden/test_dining_golden.py` 3개 통과

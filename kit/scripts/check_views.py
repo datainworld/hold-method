@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""HOLD 산출물 검사 — 원칙 H1·H3·H4·H8, 규칙 R05·R06·R19·R20·R24, 프로젝트 판 고정(8장).
+"""HOLD 산출물 검사 — 원칙 H1·H3·H4·H8, 규칙 R4(산출물은 검사기를 통과한다)·R2(승인 기록), 프로젝트 판 고정(8장).
 
 검사하는 것 (프로필에 따라 다름):
-  Stage 0  이해관계자 정의서에 ID가 하나 이상 있고, 컨텍스트 뷰에 mermaid 블록이 있다
-  Stage 1  intent.md 에 "## 이해관계자" 절이 있고 정의서 ID를 하나 이상 적었다
-  Stage 2  spec.md 에 "## 이해관계자 영향" 절(ID 포함)과 "## 뷰" 절이 있고,
-           "## 뷰" 절에 sequenceDiagram 이 있다 (Standard 이상은 컴포넌트 뷰도 필수)
-           "## 요구사항" 절에 RQ-ID 가 붙은 요구사항이 하나 이상 있다 (R19)
-  Stage 3  plan.md 에 "## 모듈별 작업 범위" 절과 "## 일정" 표가 있다 (R20)
+  착수     이해관계자 정의서에 ID가 하나 이상 있고, 컨텍스트 뷰에 mermaid 블록이 있다
+  spec.md  "## 문제와 원하는 결과", "## 요구사항"(RQ-ID), "## 영향"(정의서 SH-ID), "## 그림"(sequenceDiagram,
+           Standard 이상은 컴포넌트 뷰도)이 있고, 링크한 목업 파일이 있다
+  plan.md  "## 모듈별 작업 범위" 절과 "## 일정" 표가 있다
   공통     산출물에 적힌 SH-ID 가 모두 정의서에 있다
-           RQ-ID 가 프로젝트 전체에서 유일하고, plan·테스트·목업·이슈의 RQ 참조가 모두 정의돼 있다 (R19)
-           일정 표·이슈의 날짜와 상태 값이 정해진 형식이다 (R20) — gen_dashboard.py 의 검사를 함께 돌린다
-           "승인" 표시는 사람의 승인 기록(docs/hold/approvals.toml)과 내용 해시가 맞아야 한다 (R24)
+           RQ-ID 가 유일하고, 참조가 모두 정의돼 있고, 일정 표·이슈의 형식이 맞다 (gen_dashboard.py 의 검사)
+           승인 기록(docs/hold/approvals.toml)과 지금 내용이 같다 — 승인 뒤에 바뀌면 실패 (R2)
            설치된 키트 파일이 hold.toml 이 고정한 판의 키트와 같다 (docs/hold/kit.lock.json)
            mermaid 블록이 렌더링된다 (mmdc 가 설치된 경우에만, 없으면 경고)
 
@@ -156,12 +153,12 @@ def check_stage0(root: Path, paths: dict, report: Report) -> set[str]:
     reg = root / paths["stakeholders"]
     ids = registry_ids(reg)
     if not reg.exists():
-        report.fail(reg.relative_to(root), "이해관계자 정의서가 없습니다 (Stage 0)")
+        report.fail(reg.relative_to(root), "이해관계자 정의서가 없습니다 (착수)")
     elif not ids:
         report.fail(reg.relative_to(root), "정의서 표에 SH-ID 행이 하나도 없습니다. 예: | SH-U01 | 여행자 | 사용자 | …")
     ctx = root / paths["context_view"]
     if not ctx.exists():
-        report.fail(ctx.relative_to(root), "시스템 컨텍스트 뷰 파일이 없습니다 (Stage 0)")
+        report.fail(ctx.relative_to(root), "시스템 컨텍스트 뷰 파일이 없습니다 (착수)")
     else:
         blocks = MERMAID_BLOCK.findall(ctx.read_text(encoding="utf-8"))
         if not blocks:
@@ -170,45 +167,45 @@ def check_stage0(root: Path, paths: dict, report: Report) -> set[str]:
     return ids
 
 
+MOCKUP_LINK = re.compile(r"\(([^)\s]*docs/mockups/[^)\s]+\.html)\)")
+
+
 def check_change(change: Path, root: Path, ids: set[str], profile: str, report: Report) -> None:
+    """변경 하나 = spec.md + plan.md (R4). 작은 변경은 changes/ 가 아니라 docs/issues/ 로 한다."""
     rel = change.relative_to(root)
-    intent, spec, plan = change / "intent.md", change / "spec.md", change / "plan.md"
+    spec, plan = change / "spec.md", change / "plan.md"
 
-    if not intent.exists():
-        report.fail(rel, "intent.md 가 없습니다 (모든 변경은 intent 로 시작합니다)")
+    if not spec.exists():
+        report.fail(rel, "spec.md 가 없습니다. 작은 변경(버그 수정 등)이면 changes/ 대신 docs/issues/ 이슈로 하세요 (R4)")
     else:
-        text = intent.read_text(encoding="utf-8")
-        body = find_section(sections(text), "이해관계자")
-        if body is None:
-            report.fail(rel / "intent.md", "'## 이해관계자' 절이 없습니다")
-        elif not SH_ID.search(body):
-            report.fail(rel / "intent.md", "'## 이해관계자' 절에 정의서 ID(SH-…)가 없습니다")
-        check_ids(text, ids, rel / "intent.md", report)
-        check_mermaid_render(MERMAID_BLOCK.findall(text), rel / "intent.md", report)
-
-    if spec.exists():
         text = spec.read_text(encoding="utf-8")
         secs = sections(text)
-        impact = find_section(secs, "이해관계자 영향")
-        if impact is None:
-            report.fail(rel / "spec.md", "'## 이해관계자 영향' 절이 없습니다")
-        elif not SH_ID.search(impact):
-            report.fail(rel / "spec.md", "'## 이해관계자 영향' 절에 정의서 ID(SH-…)가 없습니다")
+        if find_section(secs, "문제와 원하는 결과") is None:
+            report.fail(rel / "spec.md", "'## 문제와 원하는 결과' 절이 없습니다 (R4)")
         reqs = find_section(secs, "요구사항")
         if reqs is None:
-            report.fail(rel / "spec.md", "'## 요구사항' 절이 없습니다")
+            report.fail(rel / "spec.md", "'## 요구사항' 절이 없습니다 (R4)")
         elif not RQ_LINE.search(reqs):
-            report.fail(rel / "spec.md", "'## 요구사항'에 RQ-ID 가 붙은 요구사항이 없습니다. 예: - RQ-001: 도시와 인원을 받아 후보를 돌려준다 (R19)")
-        views = find_section(secs, "뷰")
-        if views is None:
-            report.fail(rel / "spec.md", "'## 뷰' 절이 없습니다")
+            report.fail(rel / "spec.md", "'## 요구사항'에 RQ-ID 가 붙은 요구사항이 없습니다. 예: - RQ-001: 도시와 인원을 받아 후보를 돌려준다 (R4)")
+        impact = find_section(secs, "영향")
+        if impact is None:
+            report.fail(rel / "spec.md", "'## 영향' 절이 없습니다 (R4)")
+        elif not SH_ID.search(impact):
+            report.fail(rel / "spec.md", "'## 영향'에 이해관계자 정의서 ID(SH-…)가 없습니다 (R4)")
+        pics = find_section(secs, "그림")
+        if pics is None:
+            report.fail(rel / "spec.md", "'## 그림' 절이 없습니다 (R4)")
         else:
-            blocks = MERMAID_BLOCK.findall(views)
+            blocks = MERMAID_BLOCK.findall(pics)
             if not any(b.lstrip().startswith("sequenceDiagram") for b in blocks):
-                report.fail(rel / "spec.md", "'## 뷰'에 sequenceDiagram 블록이 없습니다 (핵심 상호작용, 실패 경로 포함)")
+                report.fail(rel / "spec.md", "'## 그림'에 sequenceDiagram 블록이 없습니다 (핵심 흐름, 실패 경로 포함) (R4)")
             if profile in ("standard", "regulated") and not any(b.lstrip().startswith(COMPONENT_KINDS) for b in blocks):
-                if not SKIP_LINE.search(views):
-                    report.fail(rel / "spec.md", "'## 뷰'에 컴포넌트 뷰(C4 또는 flowchart)가 없습니다. 바뀌지 않으면 '생략: 이유'를 적으세요")
+                if not SKIP_LINE.search(pics):
+                    report.fail(rel / "spec.md", "'## 그림'에 컴포넌트 뷰(C4 또는 flowchart)가 없습니다. 바뀌지 않으면 '생략: 이유' (R4)")
+        for link in MOCKUP_LINK.findall(text):
+            target = (spec.parent / link).resolve() if not link.startswith("docs/") else (root / link).resolve()
+            if not target.exists():
+                report.fail(rel / "spec.md", f"링크한 목업이 없습니다: {link} (R4)")
         check_ids(text, ids, rel / "spec.md", report)
         check_mermaid_render(MERMAID_BLOCK.findall(text), rel / "spec.md", report)
 
@@ -216,19 +213,19 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
         text = plan.read_text(encoding="utf-8")
         psecs = sections(text)
         if find_section(psecs, "모듈별 작업 범위") is None:
-            report.fail(rel / "plan.md", "'## 모듈별 작업 범위' 절이 없습니다 (모듈 = worktree 단위)")
+            report.fail(rel / "plan.md", "'## 모듈별 작업 범위' 절이 없습니다 (모듈 = worktree 단위) (R4)")
         if find_section(psecs, "일정") is None:
-            report.fail(rel / "plan.md", "'## 일정' 표가 없습니다. 작업·모듈·요구사항·예정 시작·예정 완료·실제 완료·상태 (R20)")
+            report.fail(rel / "plan.md", "'## 일정' 표가 없습니다. 작업·모듈·요구사항·예정 시작·예정 완료·실제 완료·상태 (R4)")
         check_ids(text, ids, rel / "plan.md", report)
 
 
 def check_trace(root: Path, only: list[Path] | None, report: Report) -> None:
-    """요구사항 추적 정합성 (R19·R20). gen_dashboard.py 가 같은 폴더에 있으면 그 검사를 함께 돌린다."""
+    """요구사항 추적·승인 기록 정합성 (R2·R4). gen_dashboard.py 의 검사를 함께 돌린다."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import gen_dashboard  # noqa: E402 — 키트가 설치한 scripts/gen_dashboard.py
     except ImportError:
-        report.fail("scripts/gen_dashboard.py", "없습니다. 요구사항 추적·승인 검사(R19·R20·R24)를 할 수 없습니다")
+        report.fail("scripts/gen_dashboard.py", "없습니다. 요구사항 추적·승인 검사(R2·R4)를 할 수 없습니다")
         return
     errors, _warnings = gen_dashboard.validate(root)
     if only:  # 변경 하나만 검사할 때는 그 변경의 오류만 (나머지는 커밋 전 전체 검사가 잡는다)
