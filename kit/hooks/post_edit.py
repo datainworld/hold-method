@@ -4,12 +4,13 @@
 에이전트가 파일을 고친 직후, 고친 파일의 종류에 맞는 검사를 돌리고
 실패하면 그 결과를 에이전트에게 돌려줍니다 (종료 코드 2).
 
-- changes/**/*.md, 이해관계자 정의서, 컨텍스트 뷰 → scripts/check_views.py (해당 변경만)
+- changes/<폴더>/ 아래 모든 파일(spec·plan·계약 초안·골든 초안), 이해관계자 정의서, 컨텍스트 뷰 → scripts/check_views.py (해당 변경만)
 - docs/issues/*.md, docs/mockups/*.html → 그 파일의 추적 정합성 (gen_dashboard.validate)
 - *.py → lint-imports (.importlinter 가 있을 때), pyright <파일> (설치되어 있을 때)
 - 산출물(md·html)을 고쳤거나 Bash 를 실행했으면 비주얼 도구(대시보드)를 다시 만든다 (R5).
   생성이 실패하면 낡은 그림 대신 실패 안내 페이지를 남기고 에이전트에게 알린다.
 - Bash 실행 뒤에는 보호 경로가 실행 전 스냅샷(protect_paths.py)과 같은지 비교해, 바뀌었으면 바로 보고한다 (R1 결과 검사)
+- Bash 실행 뒤에 새로 생긴 승인 깨짐(R2)도 바로 보고한다 (sed 등으로 spec·목업·ADR·초안을 고친 경우)
 - 실패마다 규칙 ID 를 붙여 .hold/logs/hooks.jsonl 에 남긴다 — 대시보드의 "방법론 점검표"가 이것을 센다
 검사 도구가 설치되어 있지 않으면 건너뜁니다 (훅이 작업을 막지 않게).
 """
@@ -75,6 +76,47 @@ def run_tool(cmd: list[str], root: Path) -> str | None:
     return f"$ {' '.join(cmd)}\n" + "\n".join(out[:30])
 
 
+def load_kit(root: Path, name: str):
+    """설치된 키트 스크립트를 파일 경로로 불러온다 (같은 이름의 폴더로 가릴 수 없게)."""
+    import importlib.util
+    path = (root / "scripts" / f"{name}.py").resolve()
+    if not path.is_file():
+        raise ImportError(name)
+    mod = sys.modules.get(name)
+    if mod is not None and getattr(mod, "__file__", None) == str(path):
+        return mod
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def tag(msg: str) -> str:
+    found = re.findall(r"\((R\d)\)", msg)
+    return f"[{found[-1] if found else 'R4'}] {msg}"
+
+
+def new_approval_breaks(root: Path, cfg: dict) -> list[str]:
+    """지금의 승인 깨짐(R2) 중 지난번 훅 실행 때 없던 것. 상태는 .hold/state/r2.json 에 둔다."""
+    try:
+        errors, _ = load_kit(root, "gen_dashboard").validate(root)
+    except Exception:  # noqa: BLE001
+        return []
+    now = sorted({e for e in errors if "(R2)" in e})
+    state = root / ".hold/state/r2.json"
+    try:
+        before = set(json.loads(state.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        before = set()
+    try:
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps(now, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    return [e for e in now if e not in before]
+
+
 def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
     paths = cfg.get("paths", {})
     changes = Path(paths.get("changes", "changes"))
@@ -82,15 +124,14 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
             Path(paths.get("context_view", "docs/architecture/views/context.md"))}
     failures: list[str] = []
 
-    if rel.suffix == ".md" and (rel.parts[:1] == changes.parts[:1] or rel in docs):
-        sys.path.insert(0, str(root / "scripts"))
-        import check_views  # noqa: E402 — 키트가 설치한 scripts/check_views.py
-
-        only = None
-        if rel.parts[: len(changes.parts)] == changes.parts and len(rel.parts) > len(changes.parts) + 1:
-            only = [root / changes / rel.parts[len(changes.parts)]]
-        report = check_views.run(root, only)
-        failures += [f"[{'R2' if '(R2)' in f else 'R4'}] {f}" for f in report.failures]
+    in_change = rel.parts[: len(changes.parts)] == changes.parts and len(rel.parts) > len(changes.parts) + 1
+    if in_change or rel in docs:
+        try:
+            check_views = load_kit(root, "check_views")
+            only = [root / changes / rel.parts[len(changes.parts)]] if in_change else None
+            failures += [tag(f) for f in check_views.run(root, only).failures]
+        except ImportError:
+            failures.append("[R1] scripts/check_views.py 가 없습니다. 산출물 검사를 할 수 없습니다. 사람에게 알리세요.")
 
     issues = Path(paths.get("issues", "docs/issues"))
     mockups = Path(paths.get("mockups", "docs/mockups"))
@@ -100,13 +141,10 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
               or (rel.parts[: len(adr.parts)] == adr.parts and rel.suffix == ".md"))
     if shared:
         # 이 파일 자체의 오류 + 이 파일을 묶은 변경 승인이 깨졌다는 오류 (목업·ADR 을 고친 경우)
-        sys.path.insert(0, str(root / "scripts"))
         try:
-            import gen_dashboard  # noqa: E402
-            errors, _ = gen_dashboard.validate(root)
+            errors, _ = load_kit(root, "gen_dashboard").validate(root)
             mine = rel.as_posix()
-            failures += [f"[{'R2' if '(R2)' in e else 'R4'}] {e}" for e in errors
-                         if e.startswith(mine + ":") or (" " + mine) in e]
+            failures += [tag(e) for e in errors if e.startswith(mine + ":") or (" " + mine) in e]
         except ImportError:
             pass
 
@@ -124,9 +162,8 @@ def checks_for(rel: Path, root: Path, cfg: dict) -> list[str]:
 
 def refresh_dashboard(root: Path) -> str | None:
     """비주얼 도구를 산출물과 같게 유지한다 (R5). 실패하면 낡은 그림 대신 실패 안내를 남기고 메시지를 돌려준다."""
-    sys.path.insert(0, str(root / "scripts"))
     try:
-        import gen_dashboard  # noqa: E402
+        gen_dashboard = load_kit(root, "gen_dashboard")
     except ImportError:
         return None
     try:
@@ -172,6 +209,10 @@ def main() -> int:
             failures.append("[R1] 방금 실행한 명령 뒤에 사람이 소유한 파일이 바뀌었습니다 (HOLD H1, 결과 검사):\n  - "
                             + "\n  - ".join(changed[:20])
                             + "\n작업을 멈추고, 무엇이 왜 바뀌었는지 사람에게 보고하세요. 되돌리는 것도 사람이 합니다.")
+        broken = new_approval_breaks(root, cfg)
+        if broken:
+            failures.append("[R2] 방금 실행한 명령 뒤에 사람이 승인한 내용이 바뀌었습니다:\n  - " + "\n  - ".join(broken)
+                            + "\n되돌리거나, 사람에게 다시 승인을 요청하세요.")
         msg = refresh_dashboard(root)
         if msg:
             failures.append(msg)
@@ -185,6 +226,7 @@ def main() -> int:
     if rel is None:
         return 0
     failures += checks_for(rel, root, cfg)
+    new_approval_breaks(root, cfg)          # 상태만 갱신 (이 편집의 R2 는 위에서 이미 보고)
     if rel.suffix in (".md", ".html"):
         msg = refresh_dashboard(root)
         if msg:

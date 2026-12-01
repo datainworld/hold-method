@@ -30,6 +30,7 @@ import os
 import re
 import sys
 import urllib.parse
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -76,7 +77,7 @@ OLD_RULE_MAP = {"R01": "R1", "R07": "R1", "R10": "R2", "R18": "R2", "R22": "R2",
 PRINCIPLES = [f"H{i}" for i in range(1, 11)]
 # 칸마다 근거가 되는 장치가 있는가 (없으면 0 대신 "—")
 HOOK_SOURCES = {"R1", "R2", "R3", "R4", "R5"}
-NOW_SOURCES = {"R2", "R4", "R6"}
+NOW_SOURCES = {"R1", "R2", "R4", "R6"}
 DATE_MIN, DATE_MAX = dt.date(2000, 1, 1), dt.date(2100, 12, 31)
 
 DEFAULT_PATHS = {
@@ -186,21 +187,18 @@ def norm_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip() + "\n"
 
 
-SPEC_PART = "결정 절"                    # spec 에서 승인이 덮는 절: 사람의 결정이 담긴 세 절
-SPEC_DECISION_SECTIONS = ("문제와 원하는 결과", "요구사항", "계약 질문")
+SPEC_DECISION_SECTIONS = ("문제와 원하는 결과", "요구사항", "계약 질문")   # spec 에서 변경 승인이 덮는 절 (결정 절)
+CONTRACT_QUESTIONS = "계약 질문"         # 관문 2 에서 사람이 답을 적는 절 (--contract 가 함께 기록)
+HANDOFF = "handoff:"                     # 승인 기록의 넘겨줌 줄: handoff:<초안>=<확정 위치> (사람이 옮겨 확정함)
+MD_LINK = re.compile(r"\]\(\s*(<[^>]+>|[^)\s]+)")
 
 
 def approval_hash(path: Path, part: str | None) -> str | None:
-    """승인 대상의 내용 해시. part 가 있으면 그 '## 절' 본문(SPEC_PART 면 결정 절 셋), 없으면 파일 전체."""
+    """승인 대상의 내용 해시. part 가 있으면 그 '## 절' 본문, 없으면 파일 전체."""
     text = read(path)
     if not text:
         return None
-    if part == SPEC_PART:
-        bodies = [f"## {name}\n{section(text, name) or ''}" for name in SPEC_DECISION_SECTIONS]
-        if section(text, "요구사항") is None:
-            return None
-        text = "\n".join(bodies)
-    elif part:
+    if part:
         body = section(text, part)
         if body is None:
             return None
@@ -243,19 +241,38 @@ def mockup_files(root: Path, paths: dict) -> list[Path]:
                   if not any(part.startswith(("_", ".")) for part in f.relative_to(mdir).parts))
 
 
+def spec_targets(root: Path, paths: dict, cid: str, text: str) -> set[str]:
+    """spec 이 가리키는 목업·ADR (있든 없든): 마크다운 링크 대상(공백·%20·<…> 포함)과 본문에 적힌 경로."""
+    rel = f"{paths['changes']}/{cid}"
+    mock_dir, adr_dir = paths["mockups"].rstrip("/"), paths["adr"].rstrip("/")
+    out: set[str] = set()
+    for m in re.finditer(re.escape(mock_dir) + r"/[\w./\-]+?\.html|" + re.escape(adr_dir) + r"/[\w./\-]+?\.md", text):
+        out.add(m.group(0))
+    base = root.resolve()
+    for m in MD_LINK.finditer(text):
+        t = urllib.parse.unquote(m.group(1).strip("<>").split("#", 1)[0]).strip()
+        if not t or "://" in t or t.startswith("mailto:"):
+            continue
+        for cand in ((root / rel / t), (root / t)):
+            try:
+                r = cand.resolve().relative_to(base).as_posix()
+            except ValueError:
+                continue
+            if (r.startswith(mock_dir + "/") and r.endswith(".html")) or (r.startswith(adr_dir + "/") and r.endswith(".md")):
+                out.add(r)
+                break
+    return out
+
+
 def change_components(root: Path, paths: dict, cid: str) -> list[tuple[str, str]]:
-    """변경 승인 한 번에 묶이는 것: spec 의 결정 절(문제와 원하는 결과·요구사항·계약 질문), 그 변경의 목업
+    """변경 승인 한 번에 묶이는 것: spec 의 결정 절(문제와 원하는 결과·요구사항·계약 질문, 절마다), 그 변경의 목업
     (표식 변경=<cid> 또는 spec 링크), spec 이 링크한 ADR, 계약 초안, 골든 테스트 초안. [(경로, 절)] — 절이 "" 면 파일 전체."""
     rel = f"{paths['changes']}/{cid}"
     spec = read(root / rel / "spec.md")
-    comps = {(f"{rel}/spec.md", SPEC_PART)}
-    mock_dir, adr_dir = paths["mockups"].rstrip("/"), paths["adr"].rstrip("/")
-    for m in re.finditer(re.escape(mock_dir) + r"/[\w./\-]+?\.html", spec):
-        if (root / m.group(0)).exists():
-            comps.add((m.group(0), ""))
-    for m in re.finditer(re.escape(adr_dir) + r"/[\w./\-]+?\.md", spec):
-        if (root / m.group(0)).exists():
-            comps.add((m.group(0), ""))
+    comps = {(f"{rel}/spec.md", name) for name in SPEC_DECISION_SECTIONS}
+    for t in spec_targets(root, paths, cid, spec):
+        if (root / t).is_file():
+            comps.add((t, ""))
     for f in mockup_files(root, paths):
         meta = mockup_meta(read(f)) or {}
         if meta.get("변경") == cid:
@@ -267,9 +284,30 @@ def change_components(root: Path, paths: dict, cid: str) -> list[tuple[str, str]
 
 
 def is_handoff_draft(key: str) -> bool:
-    """승인 뒤 사람이 옮겨 확정하는 초안 (계약 초안 → app/contracts, 골든 초안 → tests/golden). 사라져도 승인은 유지."""
+    """승인 뒤 사람이 옮겨 확정하는 초안 (계약 초안 → app/contracts, 골든 초안 → tests/golden).
+    사라져도 되는 것은 승인 기록에 넘겨줌(handoff:) 줄이 있을 때뿐이다."""
     name = key.split("#", 1)[0].rsplit("/", 1)[-1]
     return name == "contract_draft.py" or (name.startswith("golden_") and name.endswith(".py"))
+
+
+def golden_dest(name: str) -> str:
+    """golden_<x>.py → test_<x>.py (golden_test_<x>.py 도 test_<x>.py)."""
+    stem = name[len("golden_"):]
+    return stem if stem.startswith("test_") else "test_" + stem
+
+
+def record_parts(rec: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """승인 기록의 parts → ({부분: 해시}, {넘겨준 초안: 확정 위치})."""
+    parts, handed = {}, {}
+    for x in rec.get("parts", []):
+        if "=" not in x:
+            continue
+        k, v = x.split("=", 1)
+        if k.startswith(HANDOFF):
+            handed[k[len(HANDOFF):]] = v
+        else:
+            parts[k] = v
+    return parts, handed
 
 
 def component_hashes(root: Path, comps: list[tuple[str, str]]) -> dict[str, str]:
@@ -350,6 +388,7 @@ class Model:
     mockups: list[Mockup] = field(default_factory=list)
     adrs: list[tuple[str, str, str]] = field(default_factory=list)
     approvals: int = 0
+    approval_status: dict = field(default_factory=dict)   # (file, part) → 일치 / 바뀜 / 대상 없음
     checklist: list[dict] = field(default_factory=list)
     friction: list[tuple[str, str, str]] = field(default_factory=list)
     friction_unread: int = 0
@@ -467,54 +506,78 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
 
     m.approvals = len(approvals)
     approved_files: set[str] = set()
+    changes_dir = paths["changes"].rstrip("/")
+
+    def is_change_key(key: str) -> bool:
+        return key.startswith(changes_dir + "/") and key.count("/") == changes_dir.count("/") + 1
+
+    def live_change(key: str) -> bool:
+        name = key.rsplit("/", 1)[-1]
+        return is_change_key(key) and not name.startswith(("_", ".")) and (root / key / "spec.md").exists()
+
+    # 단일 대상(결정 필요 이슈의 결정 절, 단독 승인한 ADR·파일)은 유형·상태와 무관하게 언제나 대조한다 (R2)
+    for (key, part), rec in sorted(approvals.items()):
+        if not part and is_change_key(key):
+            continue
+        f = root / key
+        if not f.is_file():
+            m.approval_status[(key, part)] = "대상 없음"
+            continue
+        if rec.get("sha256") == approval_hash(f, part or None):
+            m.approval_status[(key, part)] = "일치"
+            continue
+        m.approval_status[(key, part)] = "바뀜"
+        what = "결정" if part == "결정" else "승인한 내용"
+        m.errors.append(f"{key}: {what}이(가) 승인 뒤에 바뀌었습니다. 사람이 다시 승인하세요"
+                        f"(python scripts/approve.py {key}) (R2)")
 
     def check_record(key: str, part: str, now: str | None, what: str) -> bool:
-        """단일 대상(결정 필요 이슈의 결정 절, 단독 승인한 ADR·파일)의 승인 기록과 지금 해시가 같은가 (R2)."""
-        rec = approvals.get((key, part))
-        if not rec:
-            return False
-        if rec.get("sha256") == now:
-            return True
-        m.errors.append(f"{key}: {what}이(가) 승인 뒤에 바뀌었습니다. 사람이 다시 승인하세요(python scripts/approve.py) (R2)")
-        return False
+        """단일 대상의 승인이 지금 유효한가 (대조와 오류는 위에서 한 번만)."""
+        return m.approval_status.get((key, part)) == "일치"
 
-    # 같은 파일을 여러 변경이 묶었으면, 그 파일은 가장 나중의 승인이 맡는다 (앞선 승인은 넘겨줌)
-    owner: dict[str, tuple[str, str]] = {}
+    # 같은 파일을 여러 변경이 묶었으면, 그 파일은 가장 나중의 승인이 맡는다 (앞선 승인은 넘겨줌).
+    # 폴더가 남아 있는 변경의 승인만 넘겨받을 수 있다 — 치운 변경은 아무것도 맡지 않는다.
+    owner: dict[str, tuple[str, str, str]] = {}
     for (key, part), rec in approvals.items():
-        if part or not key.startswith(paths["changes"].rstrip("/") + "/"):
+        if part or not live_change(key):
             continue
-        stamp = (str(rec.get("date", "")), key)
-        for x in rec.get("parts", []):
-            f = x.split("=", 1)[0].split("#", 1)[0]
+        stamp = (str(rec.get("date", "")), str(rec.get("time", "")), key)
+        for k in record_parts(rec)[0]:
+            f = k.split("#", 1)[0]
             if f not in owner or stamp > owner[f]:
                 owner[f] = stamp
+    for (key, part), rec in approvals.items():
+        if not part and is_change_key(key) and not live_change(key):
+            m.approval_status[(key, part)] = "대상 없음"
 
     def check_change(key: str, now: dict[str, str]) -> bool:
         """변경 승인: 묶인 것마다 비교한다. 빠짐·추가·내용 바뀜을 나눠 알린다."""
         rec = approvals.get((key, ""))
         if not rec:
             return False
-        before = dict(x.split("=", 1) for x in rec.get("parts", []) if "=" in x)
-        mine = lambda k: owner.get(k.split("#", 1)[0], ("", key))[1] == key  # noqa: E731
+        before, handed = record_parts(rec)
+        mine = lambda k: owner.get(k.split("#", 1)[0], ("", "", key))[2] == key  # noqa: E731
         problems = []
         for k, h in sorted(before.items()):
             if not mine(k):
                 continue                                   # 더 나중의 변경 승인이 넘겨받음
             if k not in now:
-                if is_handoff_draft(k) and not (root / k.split("#", 1)[0]).exists():
-                    continue                               # 초안을 사람이 옮겨 확정함 (관문 2)
+                if k in handed and not (root / k).exists():
+                    continue                               # 사람이 옮겨 확정함 (approve.py 가 기록)
                 problems.append(f"빠짐 {k}")
             elif now[k] != h:
                 problems.append(f"내용 바뀜 {k}")
         for k in sorted(now.keys() - before.keys()):
             f = k.split("#", 1)[0]
-            if f in owner and owner[f][1] != key:
+            if f in owner and owner[f][2] != key:
                 continue
             problems.append(f"추가됨 {k}")
         if problems:
+            m.approval_status[(key, "")] = "바뀜"
             m.errors.append(f"{key}: 변경 승인 뒤에 바뀌었습니다 — {', '.join(problems)}. "
                             "사람이 다시 승인하거나(python scripts/approve.py " + key + ") 새 변경으로 하세요 (R2)")
             return False
+        m.approval_status[(key, "")] = "일치"
         return True
 
     def track(rel: str) -> None:
@@ -551,9 +614,10 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 seen[rid] = f"{rel}/spec.md"
                 m.reqs[rid] = Requirement(rid, txt, d.name, approved)
         tasks = parse_schedule(plan, d.name, f"{rel}/plan.md", m.errors) if plan else []
-        if spec and not approved and any(t.state in ("진행", "완료") for t in tasks or []):
-            m.errors.append(f"{rel}: 사람이 승인하지 않은 변경인데 일정 표에 진행·완료 작업이 있습니다. "
-                            f"구현 전에 변경 승인(관문 1)을 받으세요: python scripts/approve.py {rel} (R2)")
+        if spec:
+            for t in spec_targets(root, paths, d.name, spec):
+                if not (root / t).is_file():
+                    m.errors.append(f"{rel}/spec.md: 링크한 {'목업' if t.endswith('.html') else 'ADR'}이 없습니다: {t} (R4)")
         seqs = [b for b in MERMAID_BLOCK.findall(section(spec, "그림") or section(spec, "뷰") or "")
                 if b.lstrip().startswith("sequenceDiagram")] if spec else []
         m.changes.append(Change(d.name, first_heading(spec, d.name).split(":", 1)[-1].strip(),
@@ -573,6 +637,13 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
                 r = link(rid, f"{paths['changes']}/{c.cid}/plan.md")
                 if r:
                     r.tasks.append(t)
+    # 승인 없이 진행: 어느 plan 에 적혔든, 승인되지 않은 요구사항의 작업이 진행·완료면 오류 (R2)
+    for r in m.reqs.values():
+        busy = [t for t in r.tasks if t.state in ("진행", "완료")]
+        if not r.approved and busy:
+            where = ", ".join(sorted({f"{paths['changes']}/{t.change}/plan.md" for t in busy}))
+            m.errors.append(f"{r.rid} ({paths['changes']}/{r.change}): 사람이 승인하지 않은 요구사항인데 진행·완료 작업이 있습니다 "
+                            f"({where}). 구현 전에 변경 승인(관문 1)을 받으세요: python scripts/approve.py {paths['changes']}/{r.change} (R2)")
 
     # 테스트: docstring 과 @pytest.mark.rq 만 연결로 인정 (그 밖의 'RQ-' 글자는 무시)
     tdir = root / paths["tests"]
@@ -642,7 +713,9 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
             if meta is None:
                 meta = {}
                 m.errors.append(f"{relf}: 맨 위에 '<!-- hold-mockup: 요구사항=RQ-…; 변경=<변경 폴더 이름> -->' 표식이 없습니다 (R4)")
-            elif meta.get("변경") and meta["변경"] not in change_names:
+            elif not meta.get("변경"):
+                m.errors.append(f"{relf}: 표식에 '변경=<변경 폴더 이름>' 이 없습니다. 어느 변경의 승인에 묶일지 알 수 없습니다 (R4)")
+            elif meta["변경"] not in change_names:
                 m.errors.append(f"{relf}: 표식의 변경='{meta['변경']}' 에 해당하는 changes/ 폴더가 없습니다 (폴더 이름만 적습니다) (R4)")
             ok = relf in approved_files or check_record(relf, "", approval_hash(f, None), "목업")
             tm = TITLE_TAG.search(text)
@@ -673,8 +746,9 @@ def collect(root: Path, today: dt.date | None = None) -> Model:
     mm_text = read(root / paths["module_map"])
     mods = root / paths["modules"]
     if mm_text and mods.exists():
+        names = {re.sub(r"[`*\s]", "", row[0]) for tb in md_tables(mm_text) for row in tb if row}   # 표의 첫 칸만 모듈 이름
         for d in sorted(x for x in mods.iterdir() if x.is_dir() and not x.name.startswith(("_", "."))):
-            if not re.search(r"(?<![\w-])" + re.escape(d.name) + r"(?![\w-])", mm_text):
+            if d.name not in names:
                 m.errors.append(f"{d.relative_to(root).as_posix()}: 모듈 지도({paths['module_map']})에 없는 모듈입니다. "
                                 "새 모듈은 작은 변경이 아닙니다 — spec 과 ADR 로 사람의 승인을 받고, 사람이 모듈 지도에 추가합니다 (R4)")
 
@@ -719,7 +793,10 @@ def build_checklist(m: Model, check_failures: list[str] | None = None) -> None:
     now = {rid: 0 for rid in ids}
     failures = check_failures if check_failures is not None else m.errors
     for e in failures:
-        now["R2" if "(R2)" in e else "R4"] += 1
+        tag = re.findall(r"\((R\d)\)", e)
+        rid = tag[-1] if tag else "R4"
+        if rid in now:
+            now[rid] += 1
     gaps = sum(1 for w in m.warnings if "검증 누락" in w)
     now["R6"] += gaps
     friction = {rid: 0 for rid in ids | set(PRINCIPLES)}
@@ -787,8 +864,8 @@ def change_stage(c: Change) -> int:
         return 1                       # 사람의 승인(관문 1)을 기다림
     if c.tasks and all(t.state == "완료" for t in c.tasks):
         return 4                       # PR (관문 3)
-    if c.has["contract_draft"] and not c.has["plan"]:
-        return 2                       # 계약 확정(관문 2)
+    if c.has["contract_draft"]:
+        return 2                       # 계약 확정(관문 2): 초안이 아직 옮겨지지 않음
     return 3                           # 구현
 
 
@@ -1149,9 +1226,8 @@ show('t1');
 def build(root: Path, out: Path | None = None, today: dt.date | None = None, mermaid_src: str | None = None,
           snapshot: bool = False) -> tuple[Path, Model]:
     m = collect(root, today)
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:   # 점검표의 "지금 위반"은 산출물 검사 전체(check_views)로 센다
-        import check_views  # noqa: E402
+        check_views = load_kit("check_views")
         build_checklist(m, [f for f in check_views.run(root).failures])
     except Exception:  # noqa: BLE001 — check_views 가 없거나 실패하면 추적 검사 결과로
         pass
@@ -1160,6 +1236,22 @@ def build(root: Path, out: Path | None = None, today: dt.date | None = None, mer
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render(m, src, out, snapshot), encoding="utf-8")
     return out, m
+
+
+def load_kit(name: str):
+    """키트 스크립트를 파일 경로로 불러온다. 같은 이름의 폴더·모듈로 가릴 수 없게 (R1)."""
+    import importlib.util
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    if not path.is_file():
+        raise ImportError(name)
+    mod = sys.modules.get(name)
+    if mod is not None and getattr(mod, "__file__", None) == str(path):
+        return mod
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def write_failure(root: Path, message: str) -> None:

@@ -224,7 +224,7 @@ def test_ADV07_승인_뒤에_요구사항이_바뀌면_실패(project):
     spec = project / "changes/20261101-s/spec.md"
     spec.write_text(spec.read_text(encoding="utf-8").replace("후보를 찾는다", "후보를 모두 찾는다"), encoding="utf-8")
     res = run_script(project, "check_views.py")
-    assert res.returncode == 1 and "승인 뒤에 바뀌었습니다" in res.stdout and "spec.md#결정 절" in res.stdout
+    assert res.returncode == 1 and "승인 뒤에 바뀌었습니다" in res.stdout and "spec.md#요구사항" in res.stdout
 
 
 def test_ADV07_변경_승인에_묶인_목업이_바뀌어도_실패(project):

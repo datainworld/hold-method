@@ -41,6 +41,7 @@ RQ_LINE = re.compile(r"^\s*[-*]\s*RQ-\d{3,4}\s*[:：]", re.M)
 MERMAID_BLOCK = re.compile(r"```mermaid\s*\n(.*?)```", re.S)
 COMPONENT_KINDS = ("C4Component", "C4Container", "flowchart", "graph ")
 SKIP_LINE = re.compile(r"^\s*>?\s*생략\s*:", re.M)
+FLOW_SKIP = re.compile(r"^\s*>?\s*흐름\s*생략\s*:\s*\S", re.M)   # 데이터·문구만 바뀌는 변경: 시퀀스 대신 이유 한 줄
 
 DEFAULTS = {
     "stakeholders": "docs/architecture/stakeholders.md",
@@ -91,7 +92,7 @@ def check_kit_lock(root: Path, cfg: dict, report: Report) -> None:
         if not f.exists():
             report.fail(rel, "고정한 판의 키트 파일이 없습니다")
         elif hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest() != h:
-            report.fail(rel, f"키트 파일이 고정한 판(v{lock.get('version')})과 다릅니다. 검사 장치를 고치지 말고 사람에게 보고하세요")
+            report.fail(rel, f"키트 파일이 고정한 판(v{lock.get('version')})과 다릅니다. 검사 장치를 고치지 말고 사람에게 보고하세요 (R1)")
 
 
 def sections(text: str) -> dict[str, str]:
@@ -167,7 +168,7 @@ def check_stage0(root: Path, paths: dict, report: Report) -> set[str]:
     return ids
 
 
-MOCKUP_LINK = re.compile(r"\(([^)\s]*docs/mockups/[^)\s]+\.html)\)")
+SPEC_SECTION_NAMES = ("문제와 원하는 결과", "요구사항", "영향", "계약 질문", "그림", "열린 질문")
 
 
 def check_change(change: Path, root: Path, ids: set[str], profile: str, report: Report) -> None:
@@ -183,6 +184,10 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
         titles = [line[3:].strip() for line in text.splitlines() if line.startswith("## ")]
         for t in sorted({t for t in titles if titles.count(t) > 1}):
             report.fail(rel / "spec.md", f"'## {t}' 절이 둘 이상입니다. 승인이 어느 절을 덮는지 모호해집니다 (R4)")
+        for name in SPEC_SECTION_NAMES:   # '## 요구사항 (보충)' 처럼 이름이 같은 절도 둘이면 실패
+            same = [t for t in titles if t == name or t.startswith(name + " ") or t.startswith(name + "(")]
+            if len(same) > 1 and len(set(same)) > 1:
+                report.fail(rel / "spec.md", f"'## {name}' 로 시작하는 절이 둘 이상입니다({', '.join(same)}). 한 절에 모으세요 (R4)")
         if find_section(secs, "문제와 원하는 결과") is None:
             report.fail(rel / "spec.md", "'## 문제와 원하는 결과' 절이 없습니다 (R4)")
         reqs = find_section(secs, "요구사항")
@@ -200,15 +205,11 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
             report.fail(rel / "spec.md", "'## 그림' 절이 없습니다 (R4)")
         else:
             blocks = MERMAID_BLOCK.findall(pics)
-            if not any(b.lstrip().startswith("sequenceDiagram") for b in blocks):
-                report.fail(rel / "spec.md", "'## 그림'에 sequenceDiagram 블록이 없습니다 (핵심 흐름, 실패 경로 포함) (R4)")
+            if not any(b.lstrip().startswith("sequenceDiagram") for b in blocks) and not FLOW_SKIP.search(pics):
+                report.fail(rel / "spec.md", "'## 그림'에 sequenceDiagram 블록이 없습니다 (핵심 흐름, 실패 경로 포함). 흐름이 바뀌지 않으면 '흐름 생략: 이유' (R4)")
             if profile in ("standard", "regulated") and not any(b.lstrip().startswith(COMPONENT_KINDS) for b in blocks):
                 if not SKIP_LINE.search(pics):
                     report.fail(rel / "spec.md", "'## 그림'에 컴포넌트 뷰(C4 또는 flowchart)가 없습니다. 바뀌지 않으면 '생략: 이유' (R4)")
-        for link in MOCKUP_LINK.findall(text):
-            target = (spec.parent / link).resolve() if not link.startswith("docs/") else (root / link).resolve()
-            if not target.exists():
-                report.fail(rel / "spec.md", f"링크한 목업이 없습니다: {link} (R4)")
         check_ids(text, ids, rel / "spec.md", report)
         check_mermaid_render(MERMAID_BLOCK.findall(text), rel / "spec.md", report)
 
@@ -222,11 +223,26 @@ def check_change(change: Path, root: Path, ids: set[str], profile: str, report: 
         check_ids(text, ids, rel / "plan.md", report)
 
 
+def load_kit(name: str):
+    """키트 스크립트를 파일 경로로 불러온다. 같은 이름의 폴더·모듈로 가릴 수 없게 (R1)."""
+    import importlib.util
+    path = Path(__file__).resolve().parent / f"{name}.py"
+    if not path.is_file():
+        raise ImportError(name)
+    mod = sys.modules.get(name)
+    if mod is not None and getattr(mod, "__file__", None) == str(path):
+        return mod
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def check_trace(root: Path, only: list[Path] | None, report: Report) -> None:
     """요구사항 추적·승인 기록 정합성 (R2·R4). gen_dashboard.py 의 검사를 함께 돌린다."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
-        import gen_dashboard  # noqa: E402 — 키트가 설치한 scripts/gen_dashboard.py
+        gen_dashboard = load_kit("gen_dashboard")
     except ImportError:
         report.fail("scripts/gen_dashboard.py", "없습니다. 요구사항 추적·승인 검사(R2·R4)를 할 수 없습니다")
         return
@@ -238,8 +254,8 @@ def check_trace(root: Path, only: list[Path] | None, report: Report) -> None:
                 base = p.relative_to(root).as_posix() if p.is_absolute() else p.as_posix()
             except ValueError:
                 continue
-            prefixes += [base + "/", base + ":"]          # 폴더 안 파일의 오류, 변경 승인 오류(키 = 폴더)
-        errors = [e for e in errors if any(e.startswith(px) for px in prefixes)]
+            prefixes += [base + "/", base + ":", base + ")"]   # 폴더 안 파일, 변경 승인(키 = 폴더), 요구사항의 변경
+        errors = [e for e in errors if any(e.startswith(px) or (" " + px) in e or ("(" + px) in e for px in prefixes)]
     for e in errors:
         where, _, msg = e.partition(": ")
         report.fail(where, msg)

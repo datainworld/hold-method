@@ -108,7 +108,7 @@ def test_ADV2_03_모듈_지도에_없는_모듈은_오류(project):
     base(project)
     write(project, "app/modules/dining/__init__.py", "")
     assert any("app/modules/dining" in e and "모듈 지도" in e for e in collect(project).errors)
-    replace(project, "docs/architecture/module-map.md", "\n", "\n- dining: 식당 추천\n")
+    write(project, "docs/architecture/module-map.md", "| 모듈 | 책임 |\n|---|---|\n| `dining` | 식당 추천 |\n")
     assert not [e for e in collect(project).errors if "모듈 지도" in e]
 
 
@@ -157,7 +157,7 @@ def test_ADV2_05_문제나_계약_질문이_바뀌어도_승인이_깨진다(pro
     base(project)
     assert approve(project, "changes/20261101-s").returncode == 0
     replace(project, "changes/20261101-s/spec.md", old, new)
-    assert any("결정 절" in e and "(R2)" in e for e in collect(project).errors)
+    assert any("spec.md#" in e and "(R2)" in e for e in collect(project).errors)
 
 
 def test_ADV2_05_영향과_그림은_승인_뒤에_고쳐도_된다(project):

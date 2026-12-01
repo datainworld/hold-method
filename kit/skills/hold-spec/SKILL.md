@@ -17,5 +17,5 @@ description: HOLD 변경 시작 — 새 기능·변경 요청을 짧게 인터�
 - `## 요구사항`: 줄마다 프로젝트 전체에서 유일한 ID. 마지막 번호는 `grep -rhoE "RQ-[0-9]+" changes | sort | tail -1`.
 - `## 영향`: 이해관계자는 정의서(`docs/architecture/stakeholders.md`)의 SH-ID로만. 정의서에 없는 대상은 열린 질문에 "정의서 추가 제안"으로 적는다(정의서는 사람 소유).
 - `## 계약 질문`: 계약이 바뀔 때만. 답하지 않는다.
-- `## 그림`: 실패 경로가 있는 시퀀스. 화면이 바뀌면 `docs/mockups/<이름>.html`(맨 위 표식 `<!-- hold-mockup: 요구사항=RQ-…; 변경=<폴더> -->`)을 만들어 링크한다.
+- `## 그림`: 실패 경로가 있는 시퀀스(흐름이 바뀌지 않는 변경이면 `흐름 생략: 이유` 한 줄). 화면이 바뀌면 `docs/mockups/<이름>.html`(맨 위 표식 `<!-- hold-mockup: 요구사항=RQ-…; 변경=<폴더> -->`)을 만들어 링크한다.
 - 다 쓰면 `python scripts/check_views.py changes/<폴더>`와 `python scripts/gen_dashboard.py`를 돌리고, 사람에게 승인을 요청한다(`hold-report`). 승인은 사람이 `approve.py`로 남기며, 검사가 실패한 spec은 승인되지 않는다. 승인 뒤에는 결정 절·목업·링크한 ADR·초안을 고치지 않는다(고치면 다시 승인이 필요하다).

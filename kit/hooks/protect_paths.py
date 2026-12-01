@@ -491,7 +491,10 @@ def check_bash(cmd: str, root: Path, protected: list[str], cwd: str = ".") -> st
             continue
 
         for t in argv:
-            if t.replace("\\", "/").rsplit("/", 1)[-1] in HUMAN_ONLY_SCRIPTS:
+            name = t.replace("\\", "/").rsplit("/", 1)[-1]
+            if name == "approve.py" and "--list" in argv:
+                continue                       # 승인 기록 대조(읽기)는 에이전트도 볼 수 있다
+            if name in HUMAN_ONLY_SCRIPTS:
                 return f"{t} 는 사람이 실행하는 스크립트입니다 (키트 설치·업그레이드, 승인 기록). 필요하면 멈추고 사람에게 요청하세요."
 
         def any_hit(items: list[str], ancestor: bool) -> str | None:
@@ -709,7 +712,7 @@ def main() -> int:
               file=sys.stderr)
         return 2
     if not allowed:
-        log(root, cfg, {"hook": "protect_paths", "verdict": "block", "rules": ["R1"], "tool": data.get("tool_name"), "detail": message.splitlines()[0]})
+        log(root, cfg, {"hook": "protect_paths", "verdict": "block", "rules": ["R2" if "승인 기록" in message.splitlines()[0] else "R1"], "tool": data.get("tool_name"), "detail": message.splitlines()[0]})
         print(message, file=sys.stderr)
         return 2
     return 0

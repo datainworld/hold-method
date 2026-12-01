@@ -60,7 +60,7 @@ UPGRADE_REPLACE = KIT_OWNED | {dst for src, dst in COPIES if dst.startswith(("ch
 LOCK = "docs/hold/kit.lock.json"
 
 EMPTY_DIRS = ["docs/adr", "docs/issues", "docs/mockups", "docs/architecture/views/generated", "tests/contracts", "tests/golden", "tests/evals"]
-GITIGNORE_LINES = [".env", ".env.*", ".venv/", "__pycache__/", ".hold/logs/", ".hold/dashboard/"]
+GITIGNORE_LINES = [".env", ".env.*", ".venv/", "__pycache__/", ".hold/logs/", ".hold/dashboard/", ".hold/state/"]
 
 
 def write(dst: Path, text: str | None, src: Path | None, force: bool, done: list[str], skipped: list[str], root: Path) -> None:
