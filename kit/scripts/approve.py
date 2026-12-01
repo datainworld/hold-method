@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     by = args.by or git_user(root)
     if not by:
         ap.error("--by 가 필요합니다 (git user.name 도 비어 있음)")
-    stamp = dt.datetime.now().isoformat(timespec="seconds")
+    stamp = dt.datetime.now().isoformat(timespec="microseconds")
 
     if args.contract:
         if kind != "change":
@@ -362,5 +362,16 @@ def contract(root: Path, paths: dict, rel: str, target: str, current: dict, stor
     return 0
 
 
+def _utf8_stdio() -> None:
+    """파이프로 읽는 쪽(코딩 에이전트, CI, Windows 콘솔 밖)에도 한국어 출력이 깨지거나 죽지 않게 UTF-8 로."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 if __name__ == "__main__":
+    _utf8_stdio()
     sys.exit(main())

@@ -7,12 +7,12 @@
 ```mermaid
 flowchart LR
     subgraph 사람
-        U01["SH-U01 여행자"]
+        U01["SH-U01 <예: 사용자>"]
     end
     SYS(["<시스템 이름>"])
     subgraph 연관시스템["연관 시스템"]
-        S01["SH-S01 LLM 제공자 API"]
+        S01["SH-S01 <예: 외부 API>"]
     end
-    U01 -- "질문·피드백" --> SYS
-    SYS -- "추론 요청" --> S01
+    U01 -- "<예: 요청>" --> SYS
+    SYS -- "<예: 호출>" --> S01
 ```

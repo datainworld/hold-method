@@ -36,7 +36,8 @@ sys.path.insert(0, str(KIT / "hold-web"))
 import common as c  # noqa: E402
 
 MARK = re.compile(r"<!-- hold-web:start.*?<!-- hold-web:end -->\n?", re.S)
-HOOK_CMD = "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/web_guard.py\""   # 작업 폴더가 바뀌어도 찾도록 (v0.2 리뷰)
+PY = "python" if os.name == "nt" else ("python3" if shutil.which("python3") else "python")   # 코어 hold_init 과 같은 규칙
+HOOK_CMD = f"{PY} \"$CLAUDE_PROJECT_DIR/.claude/hooks/web_guard.py\""   # 작업 폴더가 바뀌어도 찾도록 (v0.2 리뷰)
 HOOK_ENTRIES = {
     "PreToolUse": "Bash|Edit|Write|MultiEdit|NotebookEdit",
     "PostToolUse": "Bash|Edit|Write|MultiEdit",
@@ -206,5 +207,16 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _utf8_stdio() -> None:
+    """파이프로 읽는 쪽(코딩 에이전트, CI, Windows 콘솔 밖)에도 한국어 출력이 깨지거나 죽지 않게 UTF-8 로."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 if __name__ == "__main__":
+    _utf8_stdio()
     sys.exit(main())

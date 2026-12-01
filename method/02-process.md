@@ -20,7 +20,7 @@ flowchart LR
 
 | 할 일 | 산출물 | 누가 |
 | --- | --- | --- |
-| 키트 설치 | `python kit/scripts/hold_init.py --target <프로젝트>` | 사람 |
+| 키트 설치 | 프롬프트 한 줄([INSTALL.md](../INSTALL.md)) 또는 `python kit/scripts/hold_init.py --target <프로젝트>` | 사람 (에이전트에게 시킬 수 있음) |
 | 누구를 위한 시스템인지 정한다 | `docs/architecture/stakeholders.md` (사람과 연관 시스템, SH-ID) | 사람 (에이전트가 초안) |
 | 시스템의 경계를 그린다 | `docs/architecture/views/context.md` (컨텍스트 뷰) | 에이전트가 그리고 사람이 확인 |
 | 모듈 후보를 정한다 | `docs/architecture/module-map.md` (4장 A1의 네 질문) | 사람이 확정 |

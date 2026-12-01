@@ -4,10 +4,27 @@
 
 > AI가 루프를 돌리고, 모든 산출물에는 주인이 있으며, 사람이 소유한 선은 에이전트가 넘지 못한다.
 
-- 판: **v0.2** (2026-12, 설계 검토판 — 실증 전이므로 모든 원칙의 근거 등급은 "가설"). 판과 근거 등급은 따로 오릅니다 ([8장](method/08-revision.md)). 이전 판: `v0.1` 태그
-- 실험 확장: **web-0.1** (2026-11-12) — 웹 프런트엔드, Modern Web Guidance 통합. v0.1 방법론 밖이며 코어를 고치지 않음 ([extensions/](extensions/README.md))
+- 판: **v0.2** (2026-12, 설계 검토판 — 실증 전이므로 모든 원칙의 근거 등급은 "가설"). 판과 근거 등급은 따로 오릅니다 ([8장](method/08-revision.md)). 판마다 태그(`v0.1`, `v0.2`, …)
+- 확장: 웹 프런트엔드 ([9장](method/09-web.md), [extensions/web](extensions/web/README.md)) — 코어를 고치지 않고 선택해 설치
 - 기본 프로필: Lite
 - 기술 맥락: Python 3.11+, LangChain·LangGraph, PostgreSQL, Claude Code (원칙과 프로세스는 도구 중립)
+
+## 설치 — 프롬프트 한 줄
+
+프로젝트 폴더에서 코딩 에이전트(Claude Code 등)를 열고 붙여 넣습니다.
+
+```text
+https://github.com/datainworld/hold-method/blob/main/INSTALL.md 를 읽고 그 절차대로 이 프로젝트에 HOLD 방법론을 적용해줘.
+```
+
+에이전트가 최신 판을 받아 설치하고 보호 훅을 시험합니다. 그다음 누구를 위한 시스템인지 몇 가지를 묻고, 착수 문서 초안을 써서 확인을 받습니다. 끝나면 Claude Code를 다시 시작합니다. 절차 전체와 판 올리기는 [INSTALL.md](INSTALL.md)에 있습니다. 준비물은 Git, Python 3.11 이상, 코딩 에이전트입니다.
+
+직접 설치하려면 명령 두 줄입니다(`v0.2`는 최신 판 태그로).
+
+```bash
+git clone --depth 1 --branch v0.2 https://github.com/datainworld/hold-method.git ../hold-method
+python ../hold-method/kit/scripts/hold_init.py --target .
+```
 
 ## 왜 만들었나
 
@@ -40,21 +57,16 @@
 6. [`method/05-kit.md`](method/05-kit.md) — 키트 설치와 통제 대응표
 7. (웹 UI가 있으면) [`method/09-web.md`](method/09-web.md) — 웹 프런트엔드 바인딩
 
-## 빠른 시작 (Lite)
+## 설치한 뒤 쓰는 명령
 
 ```bash
-# 1. 새 프로젝트에 키트 설치
-python kit/scripts/hold_init.py --target ../my-project --profile lite
-
-# 2. 설치된 것 확인
-cd ../my-project
-python scripts/check_views.py          # 정의서·spec·plan의 필수 절과 뷰 검사
-python scripts/gen_views.py --check    # 계약에서 생성한 사실 뷰가 최신인지 검사
-python scripts/gen_dashboard.py        # 비주얼 도구 → .hold/dashboard/index.html 을 브라우저로 연다
-python scripts/approve.py changes/<폴더>   # 변경 승인 (관문 1, 사람이 실행. 승인자는 git user.name)
+python scripts/check_views.py              # 정의서·spec·plan의 필수 절과 뷰 검사
+python scripts/gen_views.py --check        # 계약에서 생성한 사실 뷰가 최신인지 검사
+python scripts/gen_dashboard.py            # 비주얼 도구 → .hold/dashboard/index.html 을 브라우저로 연다
+python scripts/approve.py changes/<폴더>    # 변경 승인 (관문 1). 사람이 별도 터미널에서 실행
 ```
 
-설치 후 할 일은 `docs/architecture/stakeholders.md`(이해관계자 정의서)와 `docs/architecture/views/context.md`(시스템 컨텍스트 뷰)를 채우는 것입니다. 이것이 착수입니다. 그다음은 [HOLD 한 장](method/HOLD.md)의 "관문 셋"을 따릅니다.
+변경 하나의 흐름과 사람이 멈추는 관문 셋은 [HOLD 한 장](method/HOLD.md)에 있습니다.
 
 ## 개정 방식
 
